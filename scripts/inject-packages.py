@@ -1,0 +1,162 @@
+#!/usr/bin/env python3
+"""Tanam package DzaWrt terbaru ke rootfs HG680P.
+
+Builder STB terhubung ke Builder Package: saat build, script ini
+mengambil release package per versi OpenWrt yang sama dari repo
+Builder Package (tag latest-package-<versi>), memilih format yang
+cocok (.ipk untuk 23.05.6/24.10.8, .apk untuk 25.12.6), memverifikasi
+SHA256 terhadap SHA256SUMS.txt release, lalu menanam file package ke
+rootfs di /root/dzawrt-packages/ beserta skrip first-boot
+/etc/uci-defaults/99-zz-dzawrt-packages yang memasangnya offline
+saat boot pertama (dependensi sudah ikut di packages.txt rootfs).
+
+Bila release package belum ada, build STB tetap lanjut dengan
+peringatan jelas di log, tanpa package tertanam. Set
+DZAWRT_PACKAGES=wajib untuk menggagalkan build dalam keadaan itu,
+atau DZAWRT_PACKAGES=off untuk mematikan penanaman.
+"""
+import hashlib, io, json, os, pathlib, re, sys, tarfile, tempfile
+import urllib.error, urllib.request
+
+UA = {'User-Agent': 'DzaWrt-Builder/1.0',
+      'Accept': 'application/vnd.github+json'}
+REPO = os.environ.get('DZAWRT_PACKAGE_REPO',
+                      'Wongkeren/DzaWrt-Builder-Package-OpenWrt')
+API = os.environ.get('DZAWRT_PACKAGE_API', 'https://api.github.com')
+WANTED = ('dzaparental', 'luci-app-dzaparental', 'jarviswrt', 'dzawrt')
+
+INSTALL_SCRIPT = '''#!/bin/sh
+# Pasang package DzaWrt tertanam (offline, dependensi sudah di rootfs).
+LOG=/root/dzawrt-packages/install.log
+mkdir -p /root/dzawrt-packages
+{
+echo "== Pasang package DzaWrt $(date) =="
+if command -v apk >/dev/null 2>&1; then
+  apk add --allow-untrusted /root/dzawrt-packages/*.apk
+elif command -v opkg >/dev/null 2>&1; then
+  opkg install /root/dzawrt-packages/*.ipk
+else
+  echo "apk/opkg tidak ditemukan"
+fi
+echo "== Selesai rc=$? =="
+} >> "$LOG" 2>&1
+exit 0
+'''
+
+
+def ext_for(version):
+    return 'apk' if version.startswith('25.') else 'ipk'
+
+
+def fetch(url):
+    req = urllib.request.Request(url, headers=UA)
+    with urllib.request.urlopen(req, timeout=120) as r:
+        return r.read()
+
+
+def select_assets(release, version):
+    """Pilih asset package format cocok dari JSON release GitHub."""
+    ext = ext_for(version)
+    picked = {}
+    for asset in release.get('assets', []):
+        name = asset.get('name', '')
+        if not name.endswith('.' + ext):
+            continue
+        for pkg in WANTED:
+            # luci-app-dzaparental harus menang atas dzaparental.
+            if re.match(rf'{re.escape(pkg)}[-_]', name):
+                if pkg not in picked or name > picked[pkg]['name']:
+                    picked[pkg] = asset
+    return picked
+
+
+def download_packages(version, dest):
+    """Unduh package release per versi; kembalikan daftar Path."""
+    tag = f'latest-package-{version}'
+    url = f'{API}/repos/{REPO}/releases/tags/{tag}'
+    release = json.loads(fetch(url))
+    picked = select_assets(release, version)
+    if not picked:
+        raise RuntimeError(f'release {tag} tidak berisi package '
+                           f'.{ext_for(version)} yang dikenal')
+    sums = {}
+    for asset in release.get('assets', []):
+        if asset.get('name') == 'SHA256SUMS.txt':
+            text = fetch(asset['browser_download_url']).decode()
+            for line in text.splitlines():
+                parts = line.split()
+                if len(parts) == 2:
+                    sums[parts[1].lstrip('*')] = parts[0]
+    files = []
+    for pkg in WANTED:
+        asset = picked.get(pkg)
+        if not asset:
+            print(f'PERINGATAN: package {pkg} tidak ada di release {tag}')
+            continue
+        data = fetch(asset['browser_download_url'])
+        digest = hashlib.sha256(data).hexdigest()
+        expected = sums.get(asset['name'])
+        if expected and digest != expected:
+            raise RuntimeError(f'SHA256 {asset["name"]} tidak cocok')
+        out = dest / asset['name']
+        out.write_bytes(data)
+        print(f'Package tertanam: {asset["name"]} sha256={digest}')
+        files.append(out)
+    return files
+
+
+def inject(rootfs_path, package_files):
+    """Tulis ulang rootfs.tar.gz dengan package + skrip first-boot."""
+    rootfs_path = pathlib.Path(rootfs_path)
+    tmp = rootfs_path.with_suffix('.tmp.gz')
+    with tarfile.open(rootfs_path, 'r:gz') as src, \
+            tarfile.open(tmp, 'w:gz') as dst:
+        for member in src:
+            if member.name.rstrip('/') in (
+                    'root/dzawrt-packages',
+                    'etc/uci-defaults/99-zz-dzawrt-packages') or \
+                    member.name.startswith('root/dzawrt-packages/'):
+                continue
+            f = src.extractfile(member) if member.isfile() else None
+            dst.addfile(member, f)
+        for pf in package_files:
+            data = pf.read_bytes()
+            info = tarfile.TarInfo(f'root/dzawrt-packages/{pf.name}')
+            info.size = len(data)
+            info.mode = 0o644
+            dst.addfile(info, io.BytesIO(data))
+        script = INSTALL_SCRIPT.encode()
+        info = tarfile.TarInfo('etc/uci-defaults/99-zz-dzawrt-packages')
+        info.size = len(script)
+        info.mode = 0o755
+        dst.addfile(info, io.BytesIO(script))
+    tmp.replace(rootfs_path)
+
+
+def main(argv):
+    version, rootfs = argv[1], argv[2]
+    mode = os.environ.get('DZAWRT_PACKAGES', 'auto').lower()
+    if mode == 'off':
+        print('Penanaman package dimatikan (DZAWRT_PACKAGES=off)')
+        return 0
+    try:
+        with tempfile.TemporaryDirectory() as td:
+            files = download_packages(version, pathlib.Path(td))
+            if not files:
+                raise RuntimeError('tidak ada package terunduh')
+            inject(rootfs, files)
+        print(f'{len(files)} package DzaWrt tertanam di {rootfs}')
+        return 0
+    except Exception as e:
+        msg = (f'PERINGATAN: package DzaWrt tidak tertanam '
+               f'(release Builder Package {version}): {e}')
+        if mode == 'wajib':
+            print(msg)
+            return 1
+        print(msg)
+        print('Build STB lanjut tanpa package tertanam.')
+        return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv))

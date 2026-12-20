@@ -104,6 +104,15 @@ for i in range(120):
         print('Download rootfs', url)
         download(url, a.out, rootfs.get('sha256'))
         pathlib.Path(a.out + '.json').write_text(json.dumps(body, indent=2))
+        # Terhubung ke Builder Package: tanam package release per
+        # versi yang sama (.ipk/.apk cocok) ke rootfs.
+        import subprocess
+        rc = subprocess.run(
+            [sys.executable,
+             str(root / 'scripts/inject-packages.py'), a.version, a.out]
+        ).returncode
+        if rc != 0:
+            sys.exit('Penanaman package DzaWrt gagal (mode wajib)')
         sys.exit(0)
     if str(body.get('detail', '')).lower() in ('failed', 'failure', 'error'):
         sys.exit('ASU gagal: ' + json.dumps(body)[:4000])
