@@ -1,0 +1,13 @@
+*.jks
+*.keystore
+keystore.properties
+local.properties
+.gradle/
+build/
+dist/
+*.img
+*.img.gz
+*.apk
+*.aab
+*.ipk
+__pycache__/
