@@ -1,25 +1,50 @@
 # DzaWrt Builder STB HG680P
 
-Repo **DzaWrt** untuk membangun firmware OpenWrt STB **HG680P (Amlogic S905X)** langsung di GitHub Actions milik Farid (Wongkeren), supaya file build besar tidak membebani mesin lokal.
+Builder firmware OpenWrt profesional untuk STB **HG680P (Amlogic S905X)**, dikembangkan dan dikelola secara mandiri oleh **DzaWrt** — spesialis OpenWrt untuk STB Amlogic, modem USB, dan jaringan rumahan.
 
-## Tujuan
-Satu klik build menghasilkan image `.img.gz` + `SHA256SUMS.txt` siap diuji flash, tanpa build lokal di PC/HP.
+Build berjalan sepenuhnya di GitHub Actions. Satu kali klik menghasilkan image firmware siap uji flash, lengkap dengan checksum, tanpa perlu build lokal.
+
+## Keahlian
+
+- Firmware OpenWrt untuk STB Amlogic S905X (HG680P)
+- Rootfs armsr/armv8 dari ASU resmi OpenWrt
+- Packaging image ophub untuk board `s905x`
+- Konfigurasi siap pakai: dnsmasq-full, tethering USB, modem, panel DzaWrt
+- Otomasi build dan rilis yang rapi dan dapat diulang
+
+## Fitur
+
+- Pilihan versi OpenWrt: **25.12.6** (bawaan), 24.10.8, 23.05.6
+- Pilihan ukuran partisi rootfs: 1024 / 1536 / 2048 / 3072 / 4096 MiB
+- Pilihan kernel ophub: 6.12.y (bawaan), 6.6.y, 6.1.y
+- IP LAN bawaan `192.168.1.1`, hostname `Dza-Wrt`, zona waktu Asia/Jakarta
+- Hasil berupa image `.img.gz` terverifikasi gzip beserta `SHA256SUMS.txt`
+- Rilis terbaru saja: build sukses berikutnya mengganti rilis sebelumnya
 
 ## Cara kerja
-1. Rootfs OpenWrt **armsr/armv8** diminta dari ASU resmi OpenWrt (`scripts/build-hg680p-rootfs.py`), paket dasar DzaWrt termasuk `dnsmasq-full`, `coreutils-base64`, `coreutils-timeout`.
-2. Rootfs dipaketkan untuk board HG680P `s905x` dengan kernel ophub pilihan.
-3. Image diverifikasi gzip, dihitung SHA256, diterbitkan ke Release `latest-hg680p`. Build sukses berikutnya mengganti release lama; sisakan terbaru saja.
 
-## Pilihan build
-- OpenWrt: 25.12.6 (bawaan), 24.10.8, 23.05.6
-- Partisi rootfs: 1024/1536/2048/3072/4096 MiB
-- Kernel ophub: 6.12.y (bawaan), 6.6.y, 6.1.y
-- IP LAN bawaan 192.168.1.1, hostname Dza-Wrt, zona Asia/Jakarta
+1. Rootfs OpenWrt armsr/armv8 diminta dari ASU resmi OpenWrt melalui `scripts/build-hg680p-rootfs.py`, dengan paket dasar DzaWrt termasuk `dnsmasq-full`, `coreutils-base64`, dan `coreutils-timeout`.
+2. Rootfs dipaketkan untuk board HG680P `s905x` dengan kernel ophub pilihan.
+3. Image diverifikasi, dihitung SHA256-nya, lalu diterbitkan ke Release `latest-hg680p`.
 
 ## Cara pakai
-Tab **Actions** → **Builder STB HG680P** → **Run workflow** → tunggu hijau → download di **Releases** (`latest-hg680p`) atau artifact run.
 
-## Catatan jujur
-- Sukses build GitHub bukan bukti boot. WiFi internal, modem/wwand, dan tethering tetap wajib diuji Farid di STB asli sebelum disebut jalan.
-- Rootfs saja bukan image flash; yang diflash hanya `.img.gz` hasil packaging.
-- Jangan simpan token/password di repo ini.
+1. Buka tab **Actions** → **Builder STB HG680P** → **Run workflow**.
+2. Pilih versi OpenWrt, ukuran partisi, dan kernel.
+3. Tunggu build selesai (tanda hijau).
+4. Unduh image dari **Releases** (`latest-hg680p`), verifikasi SHA256, lalu flash sesuai prosedur perangkat Anda.
+
+## Catatan penting
+
+- Yang diflash hanya image `.img.gz` hasil packaging. Rootfs saja bukan image flash.
+- Build yang sukses di GitHub bukan jaminan boot di semua unit. WiFi internal, modem, dan tethering tetap wajib diuji di perangkat asli sebelum dipakai harian.
+- Ganti password bawaan setelah instalasi pertama.
+- Flash firmware selalu berisiko. Cadangkan konfigurasi dan data Anda terlebih dahulu; segala risiko kerusakan perangkat menjadi tanggung jawab pengguna.
+
+## Dukungan
+
+Pertanyaan, laporan masalah, dan permintaan fitur silakan dibuka melalui tab **Issues** di repositori ini. Sertakan versi OpenWrt, kernel, ukuran partisi, dan log yang relevan agar dapat ditindaklanjuti dengan cepat.
+
+---
+
+**DzaWrt** — OpenWrt builder & developer mandiri untuk STB Amlogic dan jaringan rumahan.
