@@ -17,12 +17,11 @@ sebagai teks base64 (*.apk.b64, UTF-8) agar snapshot repo hanya
 berisi teks; saat tanam file itu di-decode kembali menjadi .apk
 dan SHA256 isi .apk hasil decode diverifikasi terhadap hash
 terpaku (VENDOR_SHA256), jadi isi yang ditanam sama persis
-dengan .apk vendor aslinya. Nikki, OpenClash, modemdata, dan wwand hanya
-tersedia sebagai .apk cabang 25: Nikki/OpenClash/wwand yang
-dipilih pada versi 23/24 menggagalkan build sebelum ASU,
-sedangkan modemdata pada 23/24 dilewati dengan peringatan jelas
-karena tidak ada varian .ipk-nya (build 23/24 tetap bisa jalan
-dengan ModemManager). Tomato tersedia .apk dan .ipk.
+dengan .apk vendor aslinya. Nikki/OpenClash/Tomato tersedia
+23/24/25 (.ipk upstream terpaku SHA256 cabang 23/24, .apk cabang
+25; Nikki 23.05 v1.25.0, 24.10 v1.27.0). modemdata dan wwand
+hanya .apk cabang 25: modemdata dilewati di 23/24, wwand di 23/24
+gagal jelas sebelum ASU (pakai ModemManager).
 """
 import argparse, base64, binascii, gzip, hashlib, io, json, pathlib
 import subprocess, sys, tarfile, urllib.request
@@ -40,6 +39,27 @@ TOMATO_BASE = ('https://github.com/dudul19/luci-app-tomato-tunnel/'
 
 # Katalog terpaku: (nama file, URL, sha256). Tomato dipilih per
 # format versi (.apk cabang 25, .ipk 23/24), main + add-on xray.
+
+# Nikki .ipk upstream: tar release resmi per cabang, SHA256 tar dan
+# tiap .ipk di dalamnya terpaku. 24.10 = v1.27.0, 23.05 = v1.25.0
+# (release Nikki terbaru tidak lagi menerbitkan asset 23.05).
+NIKKI_TAR = {
+    '24': ('nikki_aarch64_generic-openwrt-24.10.tar.gz',
+           'https://github.com/nikkinikki-org/OpenWrt-nikki/releases/download/v1.27.0/nikki_aarch64_generic-openwrt-24.10.tar.gz',
+           'ecc21db86a6dfbc80553c503739ba979c6f2df2e462564b850c1aabc4e14f905',
+           [('luci-app-nikki_1.27.0-r1_all.ipk','09f85dfdcd4680b31bca426f789d4ef1f5e011a1d216b4d8a17c10cc03dd6bfd'),
+            ('nikki_2026.12.12-r1_aarch64_generic.ipk','8698c56926bfb898c03b02048f8fe24a2396d01dd210cbada66546dd36a38959'),
+            ('mihomo-meta_1.19.35_aarch64_generic.ipk','d525ffe3fedc9d818ed364f53ddeaea6f13b0b2faf4d8e2a07d16e99538649de')]),
+    '23': ('nikki_aarch64_generic-openwrt-23.05.tar.gz',
+           'https://github.com/nikkinikki-org/OpenWrt-nikki/releases/download/v1.25.0/nikki_aarch64_generic-openwrt-23.05.tar.gz',
+           '6f39d8442e4c7f1bc71a96680c745a2efa45c8d42f7e9038fa5d04d9f55b20ac',
+           [('luci-app-nikki_1.25.0_all.ipk','77f529570d528c79fffa082b0ce11787d10be4b795eb6b587d4d1038084651d4'),
+            ('nikki_2025.12.21-1_aarch64_generic.ipk','8d7183f6e7a962dcd9fc2bc00798728a82bd842725524ae16ed6b2f74dee00c5')]),
+}
+OPENCLASH_IPK = ('luci-app-openclash_0.48.002_all.ipk',
+    'https://github.com/vernesong/OpenClash/releases/download/v0.48.002/luci-app-openclash_0.48.002_all.ipk',
+    'f3f0d0514553aea8d542c62dc52ac26d1f79dbda24204280f1cb8ea7fff71e9e')
+
 CATALOG = {
     'nikki': [
         ('luci-app-nikki-1.27.0-r1.apk', NIKKI_FEED + 'luci-app-nikki-1.27.0-r1.apk',
@@ -164,22 +184,13 @@ def is25(version):
 
 
 def validate(version, nikki, openclash, manajer_modem):
-    """Gagal jelas sebelum ASU untuk pilihan khusus cabang 25."""
-    if is25(version):
+    """wwand saja yang khusus cabang 25; Nikki/OpenClash ada .ipk."""
+    if is25(version) or manajer_modem != 'wwand':
         return
-    dipilih = []
-    if nikki:
-        dipilih.append('Nikki')
-    if openclash:
-        dipilih.append('OpenClash')
-    if manajer_modem == 'wwand':
-        dipilih.append('wwand')
-    if dipilih:
-        sys.exit(
-            f"{', '.join(dipilih)} hanya tersedia cabang 25 (.apk), "
-            f'tidak bisa untuk OpenWrt {version}. Matikan aplikasi '
-            'itu dan/atau pilih manajer modem modemmanager, atau '
-            'pakai versi 25.12.6.')
+    sys.exit('wwand hanya tersedia cabang 25 (.apk) dari feed '
+             f'resminya, tidak bisa untuk OpenWrt {version}. '
+             'Pilih manajer modem modemmanager, atau pakai 25.12.6. '
+             'Nikki/OpenClash tetap bisa di 23/24 lewat .ipk upstream.')
 
 
 def vendor_files(subdir):
@@ -243,12 +254,17 @@ def plan(version, nikki, openclash, tomato, manajer_modem):
     """Rencana tanam tanpa jaringan (untuk dry-run dan uji)."""
     validate(version, nikki, openclash, manajer_modem)
     unduhan = []
-    if nikki:
+    if nikki and is25(version):
         unduhan += [{'aplikasi': 'nikki', 'file': n, 'url': u, 'sha256': s}
                     for n, u, s in CATALOG['nikki']]
+    elif nikki:
+        n, u, sha, members = NIKKI_TAR[version[:2]]
+        unduhan.append({'aplikasi': 'nikki-tar', 'file': n, 'url': u,
+                        'sha256': sha, 'anggota': members})
     if openclash:
+        katalog = CATALOG['openclash'] if is25(version) else [OPENCLASH_IPK]
         unduhan += [{'aplikasi': 'openclash', 'file': n, 'url': u, 'sha256': s}
-                    for n, u, s in CATALOG['openclash']]
+                    for n, u, s in katalog]
         n, u, s = OPENCLASH_CORE
         unduhan.append({'aplikasi': 'openclash-core', 'file': n,
                         'url': u, 'sha256': s,
@@ -297,6 +313,17 @@ def collect(version, nikki, openclash, tomato, manajer_modem):
         if item['aplikasi'] == 'openclash-core':
             data = gzip.decompress(data)
             files['clash_meta'] = data
+        elif item['aplikasi'] == 'nikki-tar':
+            with tarfile.open(fileobj=io.BytesIO(data), mode='r:gz') as tar:
+                isi = {m.name.lstrip('./'): m for m in tar.getmembers()}
+                for nama, sha in item['anggota']:
+                    if nama not in isi:
+                        sys.exit(f'Anggota Nikki tidak ada di tar: {nama}')
+                    blob = tar.extractfile(isi[nama]).read()
+                    if hashlib.sha256(blob).hexdigest() != sha:
+                        sys.exit(f'SHA256 anggota Nikki {nama} tidak cocok')
+                    files[nama] = blob
+                    print(f'Nikki .ipk tertanam: {nama} sha256={sha}')
         else:
             files[item['file']] = data
     if rencana['modemdata']:

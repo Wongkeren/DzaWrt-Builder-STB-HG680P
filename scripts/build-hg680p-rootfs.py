@@ -8,9 +8,9 @@ dzaparental, panel DzaWrt, JarvisWrt, dan manajer modem
 selalu ikut pada cabang 25. Pilihan benar-benar dihormati:
 WiFi mati berarti tanpa package WiFi dan tanpa patch wifi-on,
 aplikasi mati berarti tidak ditanam, dan package DzaWrt mati
-berarti release package tidak diunduh. Nikki/OpenClash/wwand
-hanya .apk cabang 25; memilihnya pada 23/24 gagal jelas di
-sini, sebelum ASU dihubungi. Mode --dry-run mencetak rencana
+berarti release package tidak diunduh. Nikki/OpenClash tersedia .apk cabang 25 dan .ipk upstream
+cabang 23/24; wwand hanya .apk cabang 25 dan memilihnya pada
+23/24 gagal jelas di sini, sebelum ASU dihubungi. Mode --dry-run mencetak rencana
 JSON tanpa jaringan.
 
 Catatan kegagalan run pertama (2026-12-20): ASU selesai membangun,
@@ -71,15 +71,11 @@ def validate(a):
     """Gagal jelas sebelum ASU untuk pilihan khusus cabang 25."""
     if a.version.startswith('25.'):
         return
-    dipilih = [nama for nama, on in (('Nikki', a.nikki),
-                                     ('OpenClash', a.openclash)) if on]
     if a.manajer_modem == 'wwand':
-        dipilih.append('wwand')
-    if dipilih:
-        sys.exit(f"{', '.join(dipilih)} hanya tersedia cabang 25 (.apk), "
-                 f'tidak bisa untuk OpenWrt {a.version}. Matikan aplikasi '
-                 'itu dan/atau pilih manajer modem modemmanager, atau '
-                 'pakai versi 25.12.6.')
+        sys.exit('wwand hanya tersedia cabang 25 (.apk) dari feed '
+                 f'resminya, tidak bisa untuk OpenWrt {a.version}. '
+                 'Pilih manajer modem modemmanager, atau pakai 25.12.6. '
+                 'Nikki/OpenClash tetap bisa di 23/24 lewat .ipk upstream.')
 
 
 def asu_packages(a):

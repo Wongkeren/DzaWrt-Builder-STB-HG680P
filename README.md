@@ -31,7 +31,7 @@ Build berjalan sepenuhnya di GitHub Actions. Satu kali klik menghasilkan image f
 
 - **modemdata selalu ikut** pada cabang 25 (.apk vendor tertanam, terpasang offline saat boot pertama). Pada 23.05.6/24.10.8 modemdata dilewati dengan peringatan di log karena tidak ada varian .ipk-nya.
 - **Package vendor disimpan sebagai teks base64**: modemdata dan wwand tidak disimpan di repo sebagai .apk binary, melainkan sebagai file teks UTF-8 `*.apk.b64` di `files/root/dzawrt-apps-vendor/` dan `files/root/wwand-packages/`. Saat build, `scripts/inject-apps.py` men-decode file base64 itu kembali menjadi .apk dan memverifikasi SHA256 isi .apk hasil decode terhadap hash terpaku sebelum ditanam ke rootfs, jadi isi yang terpasang sama persis dengan .apk vendor aslinya.
-- Nikki, OpenClash, dan wwand hanya tersedia cabang 25 (.apk). Memilihnya pada 23.05.6/24.10.8 membuat build **gagal jelas sebelum ASU** — matikan aplikasi itu dan/atau pilih `modemmanager`, atau pakai 25.12.6.
+- Nikki dan OpenClash tersedia di 23.05.6/24.10.8/25.12.6: .ipk upstream terpaku SHA256 untuk 23/24 (Nikki 24.10 v1.27.0, Nikki 23.05 v1.25.0 karena release terbaru tidak lagi menerbitkan asset 23.05; OpenClash 0.48.002 .ipk), .apk untuk 25. wwand hanya cabang 25 (.apk feed resminya); di 23/24 pilih `modemmanager`, memilih wwand di sana gagal jelas sebelum ASU.
 - Aplikasi mati berarti benar-benar tidak ditanam. dzaparental/panel/JarvisWrt semua mati berarti Release package tidak diunduh sama sekali.
 - IP LAN bawaan `192.168.1.1`, hostname `Dza-Wrt`, zona waktu Asia/Jakarta. Login LuCI pertama: user `root`, password `root` — **wajib langsung ganti password root**.
 - Hasil berupa image `.img.gz` terverifikasi gzip beserta `SHA256SUMS.txt` dan catatan Release yang menyebut isi build terpilih (versi/kernel/partisi/WiFi/aplikasi/manajer modem/modemdata).
@@ -72,7 +72,7 @@ Langkah berurutan:
 
 - Yang diflash hanya image `.img.gz` hasil packaging. Rootfs saja bukan image flash.
 - Build yang sukses di GitHub bukan jaminan boot di semua unit. Boot, WiFi internal, modem, tethering, dan pemasangan aplikasi/package saat boot pertama tetap wajib diuji di perangkat asli sebelum dipakai harian (log di `/root/dzawrt-apps/install.log` dan `/root/dzawrt-packages/install.log`).
-- Nikki, OpenClash, modemdata, dan wwand hanya cabang 25 (.apk); pada 23.05.6/24.10.8 pilihan Nikki/OpenClash/wwand ditolak sebelum ASU dan modemdata dilewati.
+- Nikki/OpenClash ikut di 23/24 lewat .ipk upstream dan di 25 lewat .apk; modemdata dan wwand hanya cabang 25 (.apk), jadi pada 23.05.6/24.10.8 modemdata dilewati dan manajer modemnya ModemManager.
 - AdGuard Home perlu pengaturan port DNS/web UI agar tidak bentrok dengan dnsmasq-full (53) dan LuCI (80).
 - Password bawaan `root` hanya untuk login pertama. **Wajib ganti password root segera setelah login pertama** — jangan biarkan password bawaan terpasang, terutama bila perangkat terhubung ke jaringan yang tidak sepenuhnya Anda kendalikan.
 - Flash firmware selalu berisiko. Cadangkan konfigurasi dan data Anda terlebih dahulu; segala risiko kerusakan perangkat menjadi tanggung jawab pengguna.
