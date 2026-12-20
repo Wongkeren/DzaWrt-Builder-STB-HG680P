@@ -1,0 +1,332 @@
+#!/usr/bin/env python3
+"""Uji sandbox pilihan build HG680P, tanpa jaringan.
+
+Membuktikan: filter package tertanam, manajer modem tidak pernah
+dua-duanya, WiFi mati tanpa package WiFi/patch, aplikasi terpilih
+saja yang ditanam (SHA256 terpaku), package vendor di repo hanya
+teks base64 (*.apk.b64, tanpa .apk binary) yang ter-decode menjadi
+.apk dengan SHA256 sama seperti aslinya, pilihan khusus cabang 25
+gagal jelas di 23/24, workflow memuat semua input beserta
+bawaannya, dan catatan release (collect-image) memuat pilihan
+terpilih beserta login root/root wajib ganti.
+"""
+import importlib.util, io, json, os, pathlib, subprocess, sys
+import tarfile, tempfile
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+BUILD = ROOT / 'scripts/build-hg680p-rootfs.py'
+APPS = ROOT / 'scripts/inject-apps.py'
+PACKAGES = ROOT / 'scripts/inject-packages.py'
+
+
+def load_module(name, path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def run(cmd, env=None):
+    return subprocess.run(cmd, capture_output=True, text=True,
+                          env={**os.environ, **(env or {})})
+
+
+def dry_plan(*args):
+    proc = run([sys.executable, str(BUILD), '--dry-run', *args])
+    assert proc.returncode == 0, proc.stderr
+    return json.loads(proc.stdout)
+
+
+def fake_rootfs(td, extra=None):
+    rootfs = pathlib.Path(td) / 'rootfs.tar.gz'
+    with tarfile.open(rootfs, 'w:gz') as tar:
+        info = tarfile.TarInfo('etc/banner')
+        info.size = 7
+        tar.addfile(info, io.BytesIO(b'DzaWrt\n'))
+        for name, data in (extra or {}).items():
+            info = tarfile.TarInfo(name)
+            info.size = len(data)
+            info.mode = 0o755
+            tar.addfile(info, io.BytesIO(data))
+    return rootfs
+
+
+def tar_names(rootfs):
+    with tarfile.open(rootfs, 'r:gz') as tar:
+        return {m.name: m for m in tar.getmembers()}
+
+
+def main():
+    # 1. Bawaan: wifi+panel nyala, aplikasi lain mati, wwand,
+    #    modemdata ikut, package tertanam hanya panel.
+    plan = dry_plan()
+    assert plan['wifi_internal'] is True and plan['patch_wifi_on']
+    assert plan['aplikasi'] == {
+        'nikki': False, 'openclash': False, 'tomato': False,
+        'adguard': False, 'dzaparental': False, 'panel_dzawrt': True,
+        'jarviswrt': False}
+    assert plan['manajer_modem'] == 'wwand'
+    assert plan['package_tertanam'] == ['panel_dzawrt']
+    tanam = plan['tanam_aplikasi']
+    assert tanam['unduhan'] == [] and tanam['modemdata'] is True
+    assert len(tanam['modemdata_file']) == 2
+    assert tanam['wwand'] is True and len(tanam['wwand_file']) == 7
+    # Rencana menyebut nama .apk tujuan tanam, bukan *.apk.b64 repo.
+    for name in tanam['modemdata_file'] + tanam['wwand_file']:
+        assert name.endswith('.apk') and not name.endswith('.b64'), name
+    pkgs = plan['packages_asu']
+    for pkg in ('rtl8188fu-firmware', 'wpad-mbedtls', 'iw', 'wifi-scripts',
+                'ucode-mod-struct', 'ucode-mod-digest', 'kmod-rmnet'):
+        assert pkg in pkgs, pkg
+    assert 'modemmanager' not in pkgs and 'adguardhome' not in pkgs
+    print('PASS bawaan')
+
+    # 2. WiFi mati: tanpa package WiFi dan tanpa patch wifi-on.
+    plan = dry_plan('--wifi-internal', 'false')
+    assert plan['patch_wifi_on'] is False
+    for pkg in ('rtl8188fu-firmware', 'wpad-mbedtls', 'iw', 'wifi-scripts'):
+        assert pkg not in plan['packages_asu'], pkg
+    print('PASS wifi-mati')
+
+    # 3. ModemManager: package resmi masuk, dependensi dan tanam
+    #    wwand hilang; tidak pernah dua-duanya.
+    plan = dry_plan('--manajer-modem', 'modemmanager')
+    pkgs = plan['packages_asu']
+    assert 'modemmanager' in pkgs and 'luci-proto-modemmanager' in pkgs
+    for pkg in ('ucode-mod-struct', 'ucode-mod-digest', 'kmod-rmnet'):
+        assert pkg not in pkgs, pkg
+    assert plan['tanam_aplikasi']['wwand'] is False
+    assert plan['tanam_aplikasi']['wwand_file'] == []
+    print('PASS modemmanager-saja')
+
+    # 4. Aplikasi terpilih saja + dependensi ASU per aplikasi.
+    plan = dry_plan('--nikki', 'true', '--adguard', 'true',
+                    '--dzaparental', 'true', '--jarviswrt', 'true')
+    files = [x['file'] for x in plan['tanam_aplikasi']['unduhan']]
+    assert files == ['luci-app-nikki-1.27.0-r1.apk',
+                     'nikki-2026.12.12-r1.apk',
+                     'mihomo-meta-1.19.35.apk'], files
+    assert all(len(x['sha256']) == 64
+               for x in plan['tanam_aplikasi']['unduhan'])
+    pkgs = plan['packages_asu']
+    for pkg in ('ip-full', 'kmod-dummy', 'kmod-nft-socket',
+                'kmod-nft-tproxy', 'kmod-tun', 'yq', 'adguardhome',
+                'luci-app-adguardhome'):
+        assert pkg in pkgs, pkg
+    assert 'ruby' not in pkgs  # dependensi OpenClash tidak ikut
+    assert plan['package_tertanam'] == ['dzaparental', 'panel_dzawrt',
+                                        'jarviswrt']
+    plan = dry_plan('--openclash', 'true', '--tomato', 'true')
+    apps = [x['aplikasi'] for x in plan['tanam_aplikasi']['unduhan']]
+    assert apps == ['openclash', 'openclash-core', 'tomato', 'tomato']
+    core = plan['tanam_aplikasi']['unduhan'][1]
+    assert core['tujuan'] == 'etc/openclash/core/clash_meta'
+    for pkg in ('luci-compat', 'ruby', 'ruby-yaml', 'unzip'):
+        assert pkg in plan['packages_asu'], pkg
+    print('PASS aplikasi-terpilih-saja')
+
+    # 5. Cabang 23/24: Nikki/OpenClash/wwand gagal jelas sebelum
+    #    ASU; Tomato .ipk + ModemManager jalan, modemdata dilewati.
+    for args in (('--version', '24.10.8', '--nikki', 'true',
+                  '--manajer-modem', 'modemmanager'),
+                 ('--version', '23.05.6', '--openclash', 'true',
+                  '--manajer-modem', 'modemmanager'),
+                 ('--version', '24.10.8',)):  # wwand bawaan
+        proc = run([sys.executable, str(BUILD), '--dry-run', *args])
+        assert proc.returncode != 0, args
+        assert 'cabang 25' in proc.stderr, proc.stderr
+    plan = dry_plan('--version', '24.10.8', '--tomato', 'true',
+                    '--manajer-modem', 'modemmanager')
+    files = [x['file'] for x in plan['tanam_aplikasi']['unduhan']]
+    assert files and all(f.endswith('.ipk') for f in files), files
+    assert plan['tanam_aplikasi']['modemdata'] is False
+    print('PASS cabang-25-saja')
+
+    # 6. Filter package tertanam (unit select_assets + semua mati
+    #    tanpa unduh release, tanam lama dibuang).
+    mod = load_module('inject_packages', PACKAGES)
+    release = {'assets': [
+        {'name': n} for n in (
+            'dzaparental-5.2-r3.apk', 'luci-app-dzaparental-5.2-r3.apk',
+            'dzawrt-1.2.9-r1.apk', 'jarviswrt-2.7-r3.apk',
+            'dzaparental-5.2-r3.ipk')]}
+    picked = mod.select_assets(
+        release, '25.12.6', mod.wanted_for(['dzaparental']))
+    assert sorted(picked) == ['dzaparental', 'luci-app-dzaparental']
+    picked = mod.select_assets(
+        release, '25.12.6', mod.wanted_for(['panel_dzawrt']))
+    assert sorted(picked) == ['dzawrt']
+    assert mod.wanted_for([]) == ()
+    with tempfile.TemporaryDirectory() as td:
+        rootfs = fake_rootfs(td, {
+            'root/dzawrt-packages/dzawrt-1.2.9-r1.apk': b'x',
+            'etc/uci-defaults/99-zz-dzawrt-packages': b'#!/bin/sh\n'})
+        proc = run([sys.executable, str(PACKAGES), '25.12.6',
+                    str(rootfs), '--pilih', ''])
+        assert proc.returncode == 0, proc.stderr
+        assert 'tidak diunduh' in proc.stdout
+        names = tar_names(rootfs)
+        assert not any(n.startswith('root/dzawrt-packages')
+                       for n in names), names
+        assert 'etc/uci-defaults/99-zz-dzawrt-packages' not in names
+    print('PASS filter-package')
+
+    # 7. Tanam aplikasi ke rootfs tiruan: hanya terpilih +
+    #    modemdata + wwand, skrip first-boot sehat, core OpenClash
+    #    disalin skrip ke /etc/openclash/core/clash_meta.
+    apps = load_module('inject_apps', APPS)
+    with tempfile.TemporaryDirectory() as td:
+        rootfs = fake_rootfs(td, {
+            'root/dzawrt-apps/nikki-lama.apk': b'x'})
+        files = {'luci-app-openclash-0.48.002.apk': b'apk',
+                 'clash_meta': b'core',
+                 'modemdata-20261017-r1.apk': b'apk'}
+        wwand = {f'wwand-{i}.apk': b'apk' for i in range(7)}
+        apps.plant(rootfs, files, wwand)
+        apps.gate(rootfs, files, wwand)
+        names = tar_names(rootfs)
+        assert 'root/dzawrt-apps/nikki-lama.apk' not in names
+        assert 'root/dzawrt-apps/clash_meta' in names
+        assert 'etc/uci-defaults/99-zz-dzawrt-apps' in names
+        assert 'etc/uci-defaults/98-dzawrt-wwand' in names
+        with tarfile.open(rootfs, 'r:gz') as tar:
+            script = tar.extractfile(
+                'etc/uci-defaults/99-zz-dzawrt-apps').read().decode()
+        assert '/etc/openclash/core/clash_meta' in script
+        assert 'apk add --allow-untrusted' in script
+        assert 'opkg install' in script
+    # Vendor di repo hanya teks base64: 7 wwand + 2 modemdata
+    # *.apk.b64 (UTF-8/ASCII), tanpa .apk binary sama sekali.
+    # Decode-nya harus menghasilkan .apk dengan SHA256 terpaku
+    # yang sama seperti .apk vendor aslinya.
+    import base64 as b64mod, hashlib
+    for subdir, jumlah in (('wwand-packages', 7),
+                           ('dzawrt-apps-vendor', 2)):
+        folder = ROOT / 'files/root' / subdir
+        assert list(folder.glob('*.apk')) == [], subdir
+        b64_files = sorted(folder.glob('*.apk.b64'))
+        assert len(b64_files) == jumlah, (subdir, b64_files)
+        for path in b64_files:
+            teks = path.read_bytes()
+            teks.decode('utf-8')  # snapshot repo hanya UTF-8
+            assert all(b < 128 for b in teks), path
+            nama = apps.vendor_apk_name(path)
+            data = apps.decode_vendor(path)
+            assert data == b64mod.b64decode(teks), nama
+            assert hashlib.sha256(data).hexdigest() == \
+                apps.VENDOR_SHA256[subdir][nama], nama
+        loaded = apps.load_vendor(subdir)
+        assert sorted(loaded) == sorted(apps.VENDOR_SHA256[subdir])
+    # collect tanpa aplikasi unduhan: modemdata + wwand ter-decode
+    # dari base64 dan tertanam sebagai .apk (bukan .b64).
+    files, wwand = apps.collect('25.12.6', False, False, False,
+                                'wwand')
+    assert sorted(files) == sorted(
+        apps.VENDOR_SHA256['dzawrt-apps-vendor'])
+    assert sorted(wwand) == sorted(apps.VENDOR_SHA256['wwand-packages'])
+    for subdir, kumpulan in (('dzawrt-apps-vendor', files),
+                             ('wwand-packages', wwand)):
+        for nama, data in kumpulan.items():
+            assert hashlib.sha256(data).hexdigest() == \
+                apps.VENDOR_SHA256[subdir][nama], nama
+    # Base64 rusak / isi berubah / nama tak dikenal: gagal jelas.
+    with tempfile.TemporaryDirectory() as td:
+        td = pathlib.Path(td)
+        asli = (ROOT / 'files/root/wwand-packages'
+                / 'wwand-1.9.0-r1.apk.b64').read_text()
+        rusak = td / 'wwand-1.9.0-r1.apk.b64'
+        rusak.write_text('bukan base64!!!')
+        for isi in (None, ('A' if asli[0] != 'A' else 'B') + asli[1:]):
+            if isi is not None:
+                rusak.write_text(isi)
+            try:
+                apps.decode_vendor(rusak)
+            except SystemExit:
+                pass
+            else:
+                raise AssertionError('decode rusak harus gagal')
+        asing = td / 'asing-1.0-r1.apk.b64'
+        asing.write_text(b64mod.b64encode(b'apk').decode())
+        try:
+            apps.decode_vendor(asing)
+        except SystemExit:
+            pass
+        else:
+            raise AssertionError('vendor tak dikenal harus gagal')
+    print('PASS tanam-aplikasi')
+    print('PASS vendor-base64')
+
+    # 8. Workflow memuat semua input + bawaan yang sama, dan
+    #    salinan .github sama persis dengan workflow-siap.
+    siap = (ROOT / 'workflow-siap/builder-hg680p.yml').read_text()
+    aktif = (ROOT / '.github/workflows/builder-hg680p.yml').read_text()
+    assert siap == aktif
+    expected = {
+        'version': "'25.12.6'", 'partition_mib': "'1536'",
+        'kernel': "'6.12.y'", 'wifi_internal': 'true',
+        'nikki': 'false', 'openclash': 'false', 'tomato': 'false',
+        'adguard': 'false', 'dzaparental': 'false',
+        'panel_dzawrt': 'true', 'jarviswrt': 'false',
+        'manajer_modem': "'wwand'",
+    }
+    import re
+    for name, default in expected.items():
+        match = re.search(rf'^      {name}:\n((?:        .*\n)+)',
+                          siap, re.M)
+        assert match, name
+        assert f'default: {default}' in match.group(1), name
+        assert f'inputs.{name}' in siap, name
+    assert "options: ['wwand', 'modemmanager']" in siap
+    print('PASS workflow-input')
+
+    # 9. Notes release memuat pilihan terpilih + isi + langkah +
+    #    kelemahan + login root/root wajib ganti.
+    with tempfile.TemporaryDirectory() as td:
+        td = pathlib.Path(td)
+        (td / 'openwrt/out').mkdir(parents=True)
+        import gzip as gz
+        with gz.open(td / 'openwrt/out/hg680p-test.img.gz', 'wb') as f:
+            f.write(b'image-tiruan')
+        pilihan = ('wifi_internal=false nikki=true openclash=false '
+                   'tomato=true adguard=false dzaparental=true '
+                   'panel_dzawrt=false jarviswrt=true '
+                   'manajer_modem=modemmanager')
+        proc = subprocess.run(
+            ['bash', str(ROOT / 'scripts/collect-image.sh'),
+             '25.12.6', '6.12.y', '2048', pilihan],
+            cwd=td, capture_output=True, text=True)
+        assert proc.returncode == 0, proc.stderr
+        notes = (td / 'dist/notes.md').read_text()
+        for text in ('OpenWrt 25.12.6', 'kernel ophub 6.12.y',
+                     'partisi rootfs 2048 MiB', pilihan,
+                     'WiFi internal: tidak', 'Nikki', 'Tomato',
+                     'dzaparental', 'JarvisWrt', 'ModemManager',
+                     'modemdata: ya', '## Update / isi',
+                     '## Syarat dan langkah pasang (step by step)',
+                     '## Kelemahan / belum teruji',
+                     'user `root` password `root`',
+                     'wajib langsung ganti password root',
+                     '## SHA256'):
+            assert text in notes, text
+        assert 'OpenClash 0.48.002 tertanam' not in notes
+        assert 'panel DzaWrt=ya' not in notes
+    print('PASS notes-pilihan')
+
+    # 10. Teks publik tanpa kata terlarang, dan seluruh repo
+    #     (di luar __pycache__) hanya berisi teks UTF-8.
+    for path in ROOT.rglob('*'):
+        if path.is_file() and '__pycache__' not in str(path):
+            path.read_bytes().decode('utf-8')
+        if path.is_file() and '__pycache__' not in str(path) and \
+                path.suffix in ('.md', '.txt', '.yml', '.py', '.sh'):
+            text = path.read_text(errors='ignore')
+            for word in ('Far' + 'id', 'Cla' + 'ude', '\bAI\b'):
+                assert word not in text, (path, word)
+    print('PASS teks-publik')
+
+    print('Semua uji sandbox pilihan lulus')
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

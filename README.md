@@ -2,7 +2,7 @@
 
 Builder firmware OpenWrt profesional untuk STB **HG680P (Amlogic S905X)**, dikembangkan dan dikelola secara mandiri oleh **DzaWrt** — spesialis OpenWrt untuk STB Amlogic, modem USB, dan jaringan rumahan.
 
-Build berjalan sepenuhnya di GitHub Actions. Satu kali klik menghasilkan image firmware siap uji flash, lengkap dengan checksum, tanpa perlu build lokal.
+Build berjalan sepenuhnya di GitHub Actions. Satu kali klik menghasilkan image firmware siap uji flash, lengkap dengan checksum, tanpa perlu build lokal. Pilihan workflow sama dengan builder DzaWrt: versi, partisi, kernel, WiFi internal, aplikasi, dan manajer modem — isi image mengikuti pilihan itu persis, dan catatan Release hasil build menyebut pilihan yang dipakai.
 
 ## Keahlian
 
@@ -12,34 +12,49 @@ Build berjalan sepenuhnya di GitHub Actions. Satu kali klik menghasilkan image f
 - Konfigurasi siap pakai: dnsmasq-full, tethering USB, modem, panel DzaWrt
 - Otomasi build dan rilis yang rapi dan dapat diulang
 
-## Fitur
+## Pilihan workflow (input Run workflow)
 
-- Pilihan versi OpenWrt: **25.12.6** (bawaan), 24.10.8, 23.05.6
-- Pilihan ukuran partisi rootfs: 1024 / 1536 / 2048 / 3072 / 4096 MiB
-- Pilihan kernel ophub: 6.12.y (bawaan), 6.6.y, 6.1.y
-- IP LAN bawaan `192.168.1.1`, hostname `Dza-Wrt`, zona waktu Asia/Jakarta
-- Login LuCI pertama: user `root`, password `root`
-- Hasil berupa image `.img.gz` terverifikasi gzip beserta `SHA256SUMS.txt`
-- Terhubung ke **Builder Package OpenWrt**: package DzaWrt terbaru per versi yang sama (dzaparental, panel DzaWrt, JarvisWrt) otomatis tertanam dan terpasang saat boot pertama
-- Patch **wifi-on DzaWrt**: AP internal aktif sendiri habis flash, SSID `DzaWrt`, aman bila radio belum terdeteksi (menunggu lewat hotplug; sekali berhasil, WiFi pilihan pengguna tidak dinyalakan ulang). Berlaku untuk radio varian mana pun yang terdeteksi driver-nya
-- Rilis terbaru saja: build sukses berikutnya mengganti rilis sebelumnya
+| Input | Jenis | Bawaan | Keterangan |
+|---|---|---|---|
+| `version` | choice | `25.12.6` | Versi OpenWrt: 25.12.6 / 24.10.8 / 23.05.6 |
+| `partition_mib` | choice | `1536` | Partisi rootfs MiB: 1024 / 1536 / 2048 / 3072 / 4096 |
+| `kernel` | choice | `6.12.y` | Kernel ophub: 6.12.y / 6.6.y / 6.1.y |
+| `wifi_internal` | boolean | `true` | WiFi internal: AP DzaWrt aktif habis flash. Mati = tanpa package WiFi dan tanpa patch wifi-on |
+| `nikki` | boolean | `false` | Nikki 1.27.0 + mihomo-meta 1.19.35, hanya 25.12.6 |
+| `openclash` | boolean | `false` | OpenClash 0.48.002 + core mihomo 1.19.35, hanya 25.12.6 |
+| `tomato` | boolean | `false` | Tomato Tunnel 1.8.2 + add-on xray (.apk 25, .ipk 23/24) |
+| `adguard` | boolean | `false` | AdGuard Home dari feed resmi OpenWrt lewat ASU |
+| `dzaparental` | boolean | `false` | dzaparental + LuCI (kontrol orang tua) |
+| `panel_dzawrt` | boolean | `true` | Panel DzaWrt |
+| `jarviswrt` | boolean | `false` | JarvisWrt (remote OpenWrt, switch tetap OFF) |
+| `manajer_modem` | choice | `wwand` | `wwand` (hanya 25.12.6) atau `modemmanager`; tidak pernah dua-duanya |
+
+- **modemdata selalu ikut** pada cabang 25 (.apk vendor tertanam, terpasang offline saat boot pertama). Pada 23.05.6/24.10.8 modemdata dilewati dengan peringatan di log karena tidak ada varian .ipk-nya.
+- **Package vendor disimpan sebagai teks base64**: modemdata dan wwand tidak disimpan di repo sebagai .apk binary, melainkan sebagai file teks UTF-8 `*.apk.b64` di `files/root/dzawrt-apps-vendor/` dan `files/root/wwand-packages/`. Saat build, `scripts/inject-apps.py` men-decode file base64 itu kembali menjadi .apk dan memverifikasi SHA256 isi .apk hasil decode terhadap hash terpaku sebelum ditanam ke rootfs, jadi isi yang terpasang sama persis dengan .apk vendor aslinya.
+- Nikki, OpenClash, dan wwand hanya tersedia cabang 25 (.apk). Memilihnya pada 23.05.6/24.10.8 membuat build **gagal jelas sebelum ASU** — matikan aplikasi itu dan/atau pilih `modemmanager`, atau pakai 25.12.6.
+- Aplikasi mati berarti benar-benar tidak ditanam. dzaparental/panel/JarvisWrt semua mati berarti Release package tidak diunduh sama sekali.
+- IP LAN bawaan `192.168.1.1`, hostname `Dza-Wrt`, zona waktu Asia/Jakarta. Login LuCI pertama: user `root`, password `root` — **wajib langsung ganti password root**.
+- Hasil berupa image `.img.gz` terverifikasi gzip beserta `SHA256SUMS.txt` dan catatan Release yang menyebut isi build terpilih (versi/kernel/partisi/WiFi/aplikasi/manajer modem/modemdata).
+- Rilis terbaru saja: build sukses berikutnya mengganti rilis sebelumnya.
 
 ## Cara kerja
 
-1. Rootfs OpenWrt armsr/armv8 diminta dari ASU resmi OpenWrt melalui `scripts/build-hg680p-rootfs.py`, dengan paket dasar DzaWrt termasuk `dnsmasq-full`, `coreutils-base64`, dan `coreutils-timeout`.
-2. Package DzaWrt terbaru diambil otomatis dari Release Builder Package OpenWrt per versi yang sama (`latest-package-<versi>`; `.ipk` untuk 23.05.6/24.10.8, `.apk` untuk 25.12.6), diverifikasi SHA256, ditanam ke rootfs, dan terpasang offline saat boot pertama. Bila Release package belum ada, build tetap lanjut dengan peringatan di log.
-3. Rootfs dipaketkan untuk board HG680P `s905x` dengan kernel ophub pilihan.
-4. Image diverifikasi, dihitung SHA256-nya, lalu diterbitkan ke Release `latest-hg680p`.
+1. Rootfs OpenWrt armsr/armv8 diminta dari ASU resmi OpenWrt melalui `scripts/build-hg680p-rootfs.py`, dengan paket dasar DzaWrt termasuk `dnsmasq-full`, `coreutils-base64`, dan `coreutils-timeout`, ditambah dependensi aplikasi terpilih saja (Nikki, OpenClash, Tomato, AdGuard Home, ModemManager) dan tanpa package WiFi/wwand bila pilihan itu mati.
+2. Patch wifi-on ditanam hanya bila `wifi_internal` menyala: AP internal aktif sendiri habis flash, SSID `DzaWrt`, aman bila radio belum terdeteksi (menunggu lewat hotplug; sekali berhasil, WiFi pilihan pengguna tidak dinyalakan ulang).
+3. Package DzaWrt terpilih (dzaparental, panel DzaWrt, JarvisWrt) diambil dari Release Builder Package OpenWrt per versi yang sama (`latest-package-<versi>`; `.ipk` untuk 23.05.6/24.10.8, `.apk` untuk 25.12.6), diverifikasi SHA256, ditanam ke rootfs, dan terpasang offline saat boot pertama. Bila Release package belum ada, build tetap lanjut dengan peringatan di log.
+4. Aplikasi terpilih (Nikki, OpenClash + core mihomo ke `/etc/openclash/core/clash_meta`, Tomato + xray) diunduh dari upstream dengan SHA256 terpaku, ditanam ke `/root/dzawrt-apps/`, dan terpasang offline saat boot pertama. AdGuard Home masuk lewat ASU. modemdata selalu ikut pada cabang 25; wwand tertanam bila manajer modem `wwand`. Keduanya berasal dari package vendor base64 (`*.apk.b64` di repo) yang di-decode menjadi .apk dan diverifikasi SHA256-nya saat build sebelum ditanam.
+5. Rootfs dipaketkan untuk board HG680P `s905x` dengan kernel ophub pilihan.
+6. Image diverifikasi, dihitung SHA256-nya, lalu diterbitkan ke Release `latest-hg680p` dengan catatan isi build terpilih, update, kelemahan/belum teruji, serta syarat dan langkah pasang.
 
 ## Cara pakai
 
 1. Buka tab **Actions** → **Builder STB HG680P** → **Run workflow**.
-2. Pilih versi OpenWrt, ukuran partisi, dan kernel.
+2. Pilih versi OpenWrt, ukuran partisi, kernel, WiFi internal, aplikasi (Nikki/OpenClash/Tomato/AdGuard Home/dzaparental/panel DzaWrt/JarvisWrt), dan manajer modem sesuai tabel pilihan di atas.
 3. Tunggu build selesai (tanda hijau).
 4. Unduh image dari **Releases** (`latest-hg680p`), verifikasi SHA256, lalu flash sesuai prosedur perangkat Anda.
 5. Buka LuCI di `http://192.168.1.1`, login dengan user `root` dan password `root`, lalu **wajib langsung ganti password root** sebelum perangkat dipakai.
 
-## Syarat dan langkah flash (pemula)
+## Syarat dan langkah flash (pemula, step by step)
 
 Syarat: STB HG680P (Amlogic S905X), microSD kosong untuk uji pertama, kabel LAN, PC/HP untuk membuka LuCI, dan cadangan konfigurasi lama. Image ini khusus HG680P, jangan dipasang di STB lain.
 
@@ -47,22 +62,24 @@ Langkah berurutan:
 
 1. Unduh image `.img.gz` dan `SHA256SUMS.txt` dari Release, cocokkan SHA256-nya.
 2. Tulis image ke microSD dengan balenaEtcher atau Rufus.
-3. Matikan STB, masukkan microSD, nyalakan. Tunggu beberapa menit pada boot pertama (package DzaWrt terpasang otomatis saat itu).
+3. Matikan STB, masukkan microSD, nyalakan. Tunggu beberapa menit pada boot pertama (aplikasi/package terpilih terpasang otomatis saat itu).
 4. Sambungkan kabel LAN, buka `http://192.168.1.1` di browser.
-5. Login user `root`, password `root`. Langsung ganti password root di LuCI → System → Administration.
-6. Cek internet, WiFi, dan modem. Bila semua beres dan Anda yakin, baru pertimbangkan pasang ke eMMC. Bila gagal boot, cabut microSD dan STB kembali seperti semula.
-7. Untuk remote jauh JarvisWrt: pasang Tailscale di STB dan HP/PC dengan akun yang sama, lalu ikuti langkah JarvisWrt di repo Builder Package OpenWrt. Untuk lokal di rumah, Tailscale tidak wajib.
+5. Login user `root`, password `root`. **Wajib langsung ganti password root** di LuCI → System → Administration.
+6. Cek internet, WiFi, dan modem sesuai pilihan build. Bila semua beres dan Anda yakin, baru pertimbangkan pasang ke eMMC. Bila gagal boot, cabut microSD dan STB kembali seperti semula.
+7. Untuk remote jauh JarvisWrt (bila dipilih): pasang Tailscale di STB dan HP/PC dengan akun yang sama, lalu ikuti langkah JarvisWrt di repo Builder Package OpenWrt. Untuk lokal di rumah, Tailscale tidak wajib.
 
-## Catatan penting
+## Kelemahan / belum teruji
 
 - Yang diflash hanya image `.img.gz` hasil packaging. Rootfs saja bukan image flash.
-- Build yang sukses di GitHub bukan jaminan boot di semua unit. WiFi internal, modem, dan tethering tetap wajib diuji di perangkat asli sebelum dipakai harian.
+- Build yang sukses di GitHub bukan jaminan boot di semua unit. Boot, WiFi internal, modem, tethering, dan pemasangan aplikasi/package saat boot pertama tetap wajib diuji di perangkat asli sebelum dipakai harian (log di `/root/dzawrt-apps/install.log` dan `/root/dzawrt-packages/install.log`).
+- Nikki, OpenClash, modemdata, dan wwand hanya cabang 25 (.apk); pada 23.05.6/24.10.8 pilihan Nikki/OpenClash/wwand ditolak sebelum ASU dan modemdata dilewati.
+- AdGuard Home perlu pengaturan port DNS/web UI agar tidak bentrok dengan dnsmasq-full (53) dan LuCI (80).
 - Password bawaan `root` hanya untuk login pertama. **Wajib ganti password root segera setelah login pertama** — jangan biarkan password bawaan terpasang, terutama bila perangkat terhubung ke jaringan yang tidak sepenuhnya Anda kendalikan.
 - Flash firmware selalu berisiko. Cadangkan konfigurasi dan data Anda terlebih dahulu; segala risiko kerusakan perangkat menjadi tanggung jawab pengguna.
 
 ## Dukungan
 
-Pertanyaan, laporan masalah, dan permintaan fitur silakan dibuka melalui tab **Issues** di repositori ini. Sertakan versi OpenWrt, kernel, ukuran partisi, dan log yang relevan agar dapat ditindaklanjuti dengan cepat.
+Pertanyaan, laporan masalah, dan permintaan fitur silakan dibuka melalui tab **Issues** di repositori ini. Sertakan versi OpenWrt, kernel, ukuran partisi, pilihan workflow, dan log yang relevan agar dapat ditindaklanjuti dengan cepat.
 
 ---
 
