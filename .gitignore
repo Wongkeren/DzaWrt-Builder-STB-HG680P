@@ -11,3 +11,8 @@ dist/
 *.aab
 *.ipk
 __pycache__/
+# Package vendor tertanam wajib ikut repo sebagai teks base64
+# (*.apk.b64, di-decode + verifikasi SHA256 saat build); .apk
+# binary vendor tidak disimpan di repo.
+!files/root/wwand-packages/*.apk.b64
+!files/root/dzawrt-apps-vendor/*.apk.b64

@@ -17,6 +17,43 @@ on:
         type: choice
         default: '6.12.y'
         options: ['6.12.y', '6.6.y', '6.1.y']
+      wifi_internal:
+        description: WiFi internal (AP DzaWrt aktif habis flash)
+        type: boolean
+        default: true
+      nikki:
+        description: Aplikasi Nikki (hanya 25.12.6)
+        type: boolean
+        default: false
+      openclash:
+        description: Aplikasi OpenClash + core mihomo (hanya 25.12.6)
+        type: boolean
+        default: false
+      tomato:
+        description: Aplikasi Tomato Tunnel + xray
+        type: boolean
+        default: false
+      adguard:
+        description: Aplikasi AdGuard Home
+        type: boolean
+        default: false
+      dzaparental:
+        description: dzaparental (kontrol orang tua)
+        type: boolean
+        default: false
+      panel_dzawrt:
+        description: Panel DzaWrt
+        type: boolean
+        default: true
+      jarviswrt:
+        description: JarvisWrt (remote OpenWrt, switch tetap OFF)
+        type: boolean
+        default: false
+      manajer_modem:
+        description: Manajer modem (wwand hanya 25.12.6)
+        type: choice
+        default: 'wwand'
+        options: ['wwand', 'modemmanager']
 permissions:
   contents: write
   actions: write
@@ -27,7 +64,18 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Rootfs ASU resmi armsr/armv8
-        run: python3 scripts/build-hg680p-rootfs.py --version '${{ inputs.version }}' --out rootfs.tar.gz
+        run: >-
+          python3 scripts/build-hg680p-rootfs.py
+          --version '${{ inputs.version }}' --out rootfs.tar.gz
+          --wifi-internal '${{ inputs.wifi_internal }}'
+          --nikki '${{ inputs.nikki }}'
+          --openclash '${{ inputs.openclash }}'
+          --tomato '${{ inputs.tomato }}'
+          --adguard '${{ inputs.adguard }}'
+          --dzaparental '${{ inputs.dzaparental }}'
+          --panel-dzawrt '${{ inputs.panel_dzawrt }}'
+          --jarviswrt '${{ inputs.jarviswrt }}'
+          --manajer-modem '${{ inputs.manajer_modem }}'
       - name: Paketkan HG680P S905X
         uses: ophub/amlogic-s9xxx-openwrt@main
         with:
@@ -39,7 +87,18 @@ jobs:
           openwrt_ip: 192.168.1.1
           builder_name: DzaWrt
       - name: Kumpulkan image dan SHA256
-        run: bash scripts/collect-image.sh '${{ inputs.version }}' '${{ inputs.kernel }}' '${{ inputs.partition_mib }}'
+        env:
+          PILIHAN: >-
+            wifi_internal=${{ inputs.wifi_internal }}
+            nikki=${{ inputs.nikki }}
+            openclash=${{ inputs.openclash }}
+            tomato=${{ inputs.tomato }}
+            adguard=${{ inputs.adguard }}
+            dzaparental=${{ inputs.dzaparental }}
+            panel_dzawrt=${{ inputs.panel_dzawrt }}
+            jarviswrt=${{ inputs.jarviswrt }}
+            manajer_modem=${{ inputs.manajer_modem }}
+        run: bash scripts/collect-image.sh '${{ inputs.version }}' '${{ inputs.kernel }}' '${{ inputs.partition_mib }}' "$PILIHAN"
       - uses: actions/upload-artifact@v4
         with: {name: hg680p-latest, path: dist/*, retention-days: 7}
       - name: Release terbaru saja

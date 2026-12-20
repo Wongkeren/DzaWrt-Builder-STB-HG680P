@@ -10,6 +10,13 @@ rootfs di /root/dzawrt-packages/ beserta skrip first-boot
 /etc/uci-defaults/99-zz-dzawrt-packages yang memasangnya offline
 saat boot pertama (dependensi sudah ikut di packages.txt rootfs).
 
+Pilihan package diatur lewat --pilih dzaparental,panel_dzawrt,
+jarviswrt atau env DZAWRT_PILIH_PACKAGE dengan isi sama
+(dzaparental = dzaparental + luci-app-dzaparental, panel_dzawrt =
+dzawrt, jarviswrt = jarviswrt). Tanpa --pilih/env, ketiganya
+ditanam (perilaku lama). Semua mati (--pilih kosong) berarti
+release tidak diunduh sama sekali dan tanam lama dibuang.
+
 Bila release package belum ada, build STB tetap lanjut dengan
 peringatan jelas di log, tanpa package tertanam. Set
 DZAWRT_PACKAGES=wajib untuk menggagalkan build dalam keadaan itu,
@@ -23,7 +30,45 @@ UA = {'User-Agent': 'DzaWrt-Builder/1.0',
 REPO = os.environ.get('DZAWRT_PACKAGE_REPO',
                       'Wongkeren/DzaWrt-Builder-Package-OpenWrt')
 API = os.environ.get('DZAWRT_PACKAGE_API', 'https://api.github.com')
-WANTED = ('dzaparental', 'luci-app-dzaparental', 'jarviswrt', 'dzawrt')
+GROUPS = {
+    'dzaparental': ('dzaparental', 'luci-app-dzaparental'),
+    'panel_dzawrt': ('dzawrt',),
+    'jarviswrt': ('jarviswrt',),
+}
+WANTED = tuple(pkg for pkgs in GROUPS.values() for pkg in pkgs)
+
+
+def wanted_for(pilih):
+    """Daftar package dari pilihan grup; pilih None = semua."""
+    if pilih is None:
+        return WANTED
+    unknown = [x for x in pilih if x not in GROUPS]
+    if unknown:
+        raise ValueError(f'pilihan package tidak dikenal: {unknown}')
+    return tuple(pkg for grup in pilih for pkg in GROUPS[grup])
+
+
+def parse_pilih(argv):
+    """Ambil --pilih a,b,c dari argv; kembalikan (pilih, sisa argv).
+
+    pilih None bila tidak disebut, [] bila disebut kosong.
+    """
+    pilih, rest, i = None, [], 0
+    while i < len(argv):
+        arg = argv[i]
+        if arg == '--pilih':
+            i += 1
+            value = argv[i] if i < len(argv) else ''
+            pilih = [x for x in value.split(',') if x]
+        elif arg.startswith('--pilih='):
+            pilih = [x for x in arg.split('=', 1)[1].split(',') if x]
+        else:
+            rest.append(arg)
+        i += 1
+    if pilih is None and 'DZAWRT_PILIH_PACKAGE' in os.environ:
+        pilih = [x for x in os.environ['DZAWRT_PILIH_PACKAGE'].split(',')
+                 if x]
+    return pilih, rest
 
 INSTALL_SCRIPT = '''#!/bin/sh
 # Pasang package DzaWrt tertanam (offline, dependensi sudah di rootfs).
@@ -54,7 +99,7 @@ def fetch(url):
         return r.read()
 
 
-def select_assets(release, version):
+def select_assets(release, version, wanted=WANTED):
     """Pilih asset package format cocok dari JSON release GitHub."""
     ext = ext_for(version)
     picked = {}
@@ -62,7 +107,7 @@ def select_assets(release, version):
         name = asset.get('name', '')
         if not name.endswith('.' + ext):
             continue
-        for pkg in WANTED:
+        for pkg in wanted:
             # luci-app-dzaparental harus menang atas dzaparental.
             if re.match(rf'{re.escape(pkg)}[-_]', name):
                 if pkg not in picked or name > picked[pkg]['name']:
@@ -70,12 +115,12 @@ def select_assets(release, version):
     return picked
 
 
-def download_packages(version, dest):
+def download_packages(version, dest, wanted=WANTED):
     """Unduh package release per versi; kembalikan daftar Path."""
     tag = f'latest-package-{version}'
     url = f'{API}/repos/{REPO}/releases/tags/{tag}'
     release = json.loads(fetch(url))
-    picked = select_assets(release, version)
+    picked = select_assets(release, version, wanted)
     if not picked:
         raise RuntimeError(f'release {tag} tidak berisi package '
                            f'.{ext_for(version)} yang dikenal')
@@ -88,7 +133,7 @@ def download_packages(version, dest):
                 if len(parts) == 2:
                     sums[parts[1].lstrip('*')] = parts[0]
     files = []
-    for pkg in WANTED:
+    for pkg in wanted:
         asset = picked.get(pkg)
         if not asset:
             print(f'PERINGATAN: package {pkg} tidak ada di release {tag}')
@@ -105,7 +150,7 @@ def download_packages(version, dest):
     return files
 
 
-def inject(rootfs_path, package_files):
+def inject(rootfs_path, package_files, with_script=True):
     """Tulis ulang rootfs.tar.gz dengan package + skrip first-boot."""
     rootfs_path = pathlib.Path(rootfs_path)
     tmp = rootfs_path.with_suffix('.tmp.gz')
@@ -125,23 +170,32 @@ def inject(rootfs_path, package_files):
             info.size = len(data)
             info.mode = 0o644
             dst.addfile(info, io.BytesIO(data))
-        script = INSTALL_SCRIPT.encode()
-        info = tarfile.TarInfo('etc/uci-defaults/99-zz-dzawrt-packages')
-        info.size = len(script)
-        info.mode = 0o755
-        dst.addfile(info, io.BytesIO(script))
+        if with_script:
+            script = INSTALL_SCRIPT.encode()
+            info = tarfile.TarInfo('etc/uci-defaults/99-zz-dzawrt-packages')
+            info.size = len(script)
+            info.mode = 0o755
+            dst.addfile(info, io.BytesIO(script))
     tmp.replace(rootfs_path)
 
 
 def main(argv):
-    version, rootfs = argv[1], argv[2]
+    pilih, rest = parse_pilih(argv[1:])
+    version, rootfs = rest[0], rest[1]
+    wanted = wanted_for(pilih)
+    if not wanted:
+        print('Semua package DzaWrt mati: release tidak diunduh, '
+              'tanam lama dibuang.')
+        inject(rootfs, [], with_script=False)
+        return 0
+    print(f'Package DzaWrt terpilih: {", ".join(wanted)}')
     mode = os.environ.get('DZAWRT_PACKAGES', 'auto').lower()
     if mode == 'off':
         print('Penanaman package dimatikan (DZAWRT_PACKAGES=off)')
         return 0
     try:
         with tempfile.TemporaryDirectory() as td:
-            files = download_packages(version, pathlib.Path(td))
+            files = download_packages(version, pathlib.Path(td), wanted)
             if not files:
                 raise RuntimeError('tidak ada package terunduh')
             inject(rootfs, files)

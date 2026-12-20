@@ -1,0 +1,403 @@
+#!/usr/bin/env python3
+"""Tanam aplikasi pilihan + modemdata + wwand ke rootfs HG680P.
+
+Aplikasi terpilih diunduh dari upstream dengan SHA256 terpaku
+(pinned), diverifikasi, lalu ditanam ke /root/dzawrt-apps/ beserta
+skrip first-boot /etc/uci-defaults/99-zz-dzawrt-apps yang
+memasangnya offline saat boot pertama (dependensi sudah ikut di
+rootfs lewat ASU). Core OpenClash (mihomo) ditanam sebagai
+/root/dzawrt-apps/clash_meta dan skrip first-boot menyalinnya ke
+/etc/openclash/core/clash_meta sesudah package terpasang.
+
+modemdata selalu ikut (2 package vendor di files/root/
+dzawrt-apps-vendor/). wwand ditanam bila manajer modem = wwand
+(7 package vendor di files/root/wwand-packages/ + skrip
+first-boot 98-dzawrt-wwand). Package vendor disimpan di repo
+sebagai teks base64 (*.apk.b64, UTF-8) agar snapshot repo hanya
+berisi teks; saat tanam file itu di-decode kembali menjadi .apk
+dan SHA256 isi .apk hasil decode diverifikasi terhadap hash
+terpaku (VENDOR_SHA256), jadi isi yang ditanam sama persis
+dengan .apk vendor aslinya. Nikki, OpenClash, modemdata, dan wwand hanya
+tersedia sebagai .apk cabang 25: Nikki/OpenClash/wwand yang
+dipilih pada versi 23/24 menggagalkan build sebelum ASU,
+sedangkan modemdata pada 23/24 dilewati dengan peringatan jelas
+karena tidak ada varian .ipk-nya (build 23/24 tetap bisa jalan
+dengan ModemManager). Tomato tersedia .apk dan .ipk.
+"""
+import argparse, base64, binascii, gzip, hashlib, io, json, pathlib
+import subprocess, sys, tarfile, urllib.request
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+UA = {'User-Agent': 'DzaWrt-Builder/1.0'}
+
+NIKKI_FEED = 'https://nikkinikki.pages.dev/openwrt-25.12/aarch64_generic/nikki/'
+OPENCLASH_URL = ('https://github.com/vernesong/OpenClash/releases/'
+                 'download/v0.48.002/luci-app-openclash-0.48.002.apk')
+MIHOMO_GZ_URL = ('https://github.com/MetaCubeX/mihomo/releases/'
+                 'download/v1.19.35/mihomo-linux-arm64-v1.19.35.gz')
+TOMATO_BASE = ('https://github.com/dudul19/luci-app-tomato-tunnel/'
+               'releases/download/v1.8.2/')
+
+# Katalog terpaku: (nama file, URL, sha256). Tomato dipilih per
+# format versi (.apk cabang 25, .ipk 23/24), main + add-on xray.
+CATALOG = {
+    'nikki': [
+        ('luci-app-nikki-1.27.0-r1.apk', NIKKI_FEED + 'luci-app-nikki-1.27.0-r1.apk',
+         'bc4290bdb532b5020f81e6d16f1ebd07d2e55b81ee00d24829d156a0b8cf7379'),
+        ('nikki-2026.12.12-r1.apk', NIKKI_FEED + 'nikki-2026.12.12-r1.apk',
+         '28ad9a36f94cb3d7add037f0ed756538fdd0e7a22c5fb04d40d4619e1f5d82fa'),
+        ('mihomo-meta-1.19.35.apk', NIKKI_FEED + 'mihomo-meta-1.19.35.apk',
+         'c51d930b02c6a197238d7aa92e58cadd035160c7915f9b6b4858bc838f3a23b9'),
+    ],
+    'openclash': [
+        ('luci-app-openclash-0.48.002.apk', OPENCLASH_URL,
+         'f7ebbd43f9be15c5e6df26e5d0c03d50d0bb8f7fa4cc0d2c2bf048b08c0b155b'),
+    ],
+    'tomato_apk': [
+        ('luci-app-tomato-tunnel_1.8.2_aarch64_generic.apk',
+         TOMATO_BASE + 'luci-app-tomato-tunnel_1.8.2_aarch64_generic.apk',
+         'd4e2329a9a9013226117e470cdca16fbf8869a0b8f7520926af945d94a6dbc2d'),
+        ('tomato-tunnel-xray_26.11.9_aarch64_generic.apk',
+         TOMATO_BASE + 'tomato-tunnel-xray_26.11.9_aarch64_generic.apk',
+         'b885972253f910aa28a2c068cc33097c074a5d1edfacea9a48d1475780af7d19'),
+    ],
+    'tomato_ipk': [
+        ('luci-app-tomato-tunnel_1.8.2_aarch64_generic.ipk',
+         TOMATO_BASE + 'luci-app-tomato-tunnel_1.8.2_aarch64_generic.ipk',
+         'ef16746e170c567c358f3531825b4100350138f5635b68ce903a70214f01e967'),
+        ('tomato-tunnel-xray_26.11.9_aarch64_generic.ipk',
+         TOMATO_BASE + 'tomato-tunnel-xray_26.11.9_aarch64_generic.ipk',
+         'c246e6be55afa7e88265b9179c603e496255298820503eb0ba5a8ad8798f54c8'),
+    ],
+}
+OPENCLASH_CORE = ('mihomo-linux-arm64-v1.19.35.gz', MIHOMO_GZ_URL,
+                  'c905e5b269be631c0b0335ea23e26693d168f01ffc6bedcd818f6e7fa86fcf94')
+
+# Package vendor tertanam: di repo berupa teks base64
+# (files/root/<subdir>/<nama>.apk.b64), di-decode saat tanam.
+# SHA256 terpaku ini adalah hash isi .apk hasil decode, sama
+# dengan hash .apk vendor aslinya; decode yang tidak cocok
+# menggagalkan build.
+VENDOR_SHA256 = {
+    'dzawrt-apps-vendor': {
+        'luci-app-modemdata-1.0.32-r20260709.apk':
+            '9842b779b2218d6a73dde70bbd4569d98fc3047ba139c951b8c374edc93d8132',
+        'modemdata-20261017-r1.apk':
+            'e1b0313ff57fe362b301fce26370c9149025b9837d52995e15eaa5bec7d0bc00',
+    },
+    'wwand-packages': {
+        'ddimension-feed-1-r4.apk':
+            '196d2cc9941b1120f9a7cae846b6e95b17c10ab9dc6190e9a5a0d5e6fa119e99',
+        'luci-app-wwand-1.9.0-r1.apk':
+            '301e8001f3fe8910c2a681b52172fbb0cc6704c685ffa4c27e2286cdd2780388',
+        'luci-proto-wwand-1.8.0-r1.apk':
+            'c35818b58cdeb4c74c7a9ea35b3c4bcaff8114f2c87d4df49d8738e3e3643afe',
+        'wwand-1.9.0-r1.apk':
+            '267762925ea21ba631cd7b517fe6c1d7cd0de713a2290a0b541c58698d5c19fe',
+        'wwand-mbim-1.9.0-r1.apk':
+            'dd3cf505adbbc24f68a6119ab74aadd58cd69f5d5e647afcd65f561b4cc5b7a8',
+        'wwand-ncm-1.9.0-r1.apk':
+            '13053de598c0e9cc269b5a4f9397f1063934f989f693e63b7712aa446d943887',
+        'wwand-qmi-1.9.0-r1.apk':
+            '5f408fffb1fb087c510b3f234bf2c98e5ace86a554bc11236ae128e4a5880f32',
+    },
+}
+
+APPS_SCRIPT = '''#!/bin/sh
+# Pasang aplikasi DzaWrt tertanam (offline, dependensi sudah di rootfs).
+LOG=/root/dzawrt-apps/install.log
+mkdir -p /root/dzawrt-apps
+{
+echo "== Pasang aplikasi DzaWrt $(date) =="
+if ls /root/dzawrt-apps/*.apk >/dev/null 2>&1; then
+  if command -v apk >/dev/null 2>&1; then
+    apk add --allow-untrusted /root/dzawrt-apps/*.apk
+  else
+    echo "apk tidak ditemukan, .apk tertanam dilewati"
+  fi
+fi
+if ls /root/dzawrt-apps/*.ipk >/dev/null 2>&1; then
+  if command -v opkg >/dev/null 2>&1; then
+    opkg install /root/dzawrt-apps/*.ipk
+  else
+    echo "opkg tidak ditemukan, .ipk tertanam dilewati"
+  fi
+fi
+if [ -f /root/dzawrt-apps/clash_meta ]; then
+  mkdir -p /etc/openclash/core
+  cp /root/dzawrt-apps/clash_meta /etc/openclash/core/clash_meta
+  chmod 755 /etc/openclash/core/clash_meta
+  echo "Core OpenClash terpasang di /etc/openclash/core/clash_meta"
+fi
+echo "== Selesai =="
+} >> "$LOG" 2>&1
+exit 0
+'''
+
+WWAND_SCRIPT = '''#!/bin/sh
+# Pasang wwand tertanam offline saat boot pertama (cabang 25, .apk).
+LOG=/root/wwand-install.log
+if ls /root/wwand-packages/*.apk >/dev/null 2>&1; then
+  apk add --allow-untrusted /root/wwand-packages/*.apk >>"$LOG" 2>&1 && \\
+    /etc/init.d/wwand enable >>"$LOG" 2>&1 && /etc/init.d/wwand start >>"$LOG" 2>&1
+fi
+exit 0
+'''
+
+STRIP_PREFIXES = ('root/dzawrt-apps/', 'root/wwand-packages/')
+STRIP_FILES = ('root/dzawrt-apps', 'root/wwand-packages',
+               'etc/uci-defaults/99-zz-dzawrt-apps',
+               'etc/uci-defaults/98-dzawrt-wwand')
+
+
+def bool_arg(value):
+    v = str(value).strip().lower()
+    if v in ('true', '1', 'yes', 'on'):
+        return True
+    if v in ('false', '0', 'no', 'off', ''):
+        return False
+    raise argparse.ArgumentTypeError(f'nilai boolean tidak dikenal: {value}')
+
+
+def is25(version):
+    return version.startswith('25.')
+
+
+def validate(version, nikki, openclash, manajer_modem):
+    """Gagal jelas sebelum ASU untuk pilihan khusus cabang 25."""
+    if is25(version):
+        return
+    dipilih = []
+    if nikki:
+        dipilih.append('Nikki')
+    if openclash:
+        dipilih.append('OpenClash')
+    if manajer_modem == 'wwand':
+        dipilih.append('wwand')
+    if dipilih:
+        sys.exit(
+            f"{', '.join(dipilih)} hanya tersedia cabang 25 (.apk), "
+            f'tidak bisa untuk OpenWrt {version}. Matikan aplikasi '
+            'itu dan/atau pilih manajer modem modemmanager, atau '
+            'pakai versi 25.12.6.')
+
+
+def vendor_files(subdir):
+    """File teks base64 vendor di repo (*.apk.b64), terurut."""
+    folder = ROOT / 'files/root' / subdir
+    return sorted(folder.glob('*.apk.b64'))
+
+
+def vendor_apk_name(path):
+    """Nama .apk tujuan tanam dari nama file *.apk.b64."""
+    name = pathlib.Path(path).name
+    assert name.endswith('.apk.b64'), name
+    return name[:-len('.b64')]
+
+
+def decode_vendor(path):
+    """Decode satu *.apk.b64 menjadi bytes .apk terverifikasi.
+
+    Gagal jelas (SystemExit) bila base64 rusak, nama tidak ada di
+    katalog terpaku, atau SHA256 isi .apk hasil decode tidak
+    cocok dengan VENDOR_SHA256.
+    """
+    path = pathlib.Path(path)
+    name = vendor_apk_name(path)
+    pinned = None
+    for katalog in VENDOR_SHA256.values():
+        if name in katalog:
+            pinned = katalog[name]
+            break
+    if pinned is None:
+        sys.exit(f'Package vendor tidak dikenal (tanpa SHA256 '
+                 f'terpaku): {name}')
+    try:
+        teks = path.read_text(encoding='utf-8')
+        data = base64.b64decode(''.join(teks.split()), validate=True)
+    except (UnicodeDecodeError, binascii.Error, ValueError) as e:
+        sys.exit(f'Base64 package vendor rusak: {path.name}: {e}')
+    digest = hashlib.sha256(data).hexdigest()
+    if digest != pinned:
+        sys.exit(f'SHA256 {name} hasil decode tidak cocok: '
+                 f'{digest} != {pinned}')
+    return data
+
+
+def load_vendor(subdir):
+    """Decode semua vendor satu folder: dict nama .apk -> bytes.
+
+    Set file harus persis katalog terpaku folder itu; file hilang
+    atau berlebih menggagalkan build sebelum tanam.
+    """
+    paths = vendor_files(subdir)
+    names = [vendor_apk_name(p) for p in paths]
+    expected = sorted(VENDOR_SHA256[subdir])
+    if names != expected:
+        sys.exit(f'Package vendor {subdir} tidak lengkap/berlebih: '
+                 f'{names} != {expected}')
+    return {vendor_apk_name(p): decode_vendor(p) for p in paths}
+
+
+def plan(version, nikki, openclash, tomato, manajer_modem):
+    """Rencana tanam tanpa jaringan (untuk dry-run dan uji)."""
+    validate(version, nikki, openclash, manajer_modem)
+    unduhan = []
+    if nikki:
+        unduhan += [{'aplikasi': 'nikki', 'file': n, 'url': u, 'sha256': s}
+                    for n, u, s in CATALOG['nikki']]
+    if openclash:
+        unduhan += [{'aplikasi': 'openclash', 'file': n, 'url': u, 'sha256': s}
+                    for n, u, s in CATALOG['openclash']]
+        n, u, s = OPENCLASH_CORE
+        unduhan.append({'aplikasi': 'openclash-core', 'file': n,
+                        'url': u, 'sha256': s,
+                        'tujuan': 'etc/openclash/core/clash_meta'})
+    if tomato:
+        key = 'tomato_apk' if is25(version) else 'tomato_ipk'
+        unduhan += [{'aplikasi': 'tomato', 'file': n, 'url': u, 'sha256': s}
+                    for n, u, s in CATALOG[key]]
+    modemdata = is25(version)
+    wwand = manajer_modem == 'wwand'
+    return {
+        'version': version,
+        'unduhan': unduhan,
+        'modemdata': modemdata,
+        # Nama .apk tujuan tanam (hasil decode *.apk.b64 di repo).
+        'modemdata_file': [vendor_apk_name(p)
+                           for p in vendor_files('dzawrt-apps-vendor')]
+        if modemdata else [],
+        'wwand': wwand,
+        'wwand_file': [vendor_apk_name(p)
+                       for p in vendor_files('wwand-packages')]
+        if wwand else [],
+    }
+
+
+def download_pinned(name, url, sha256):
+    req = urllib.request.Request(url, headers=UA)
+    with urllib.request.urlopen(req, timeout=300) as r:
+        data = r.read()
+    digest = hashlib.sha256(data).hexdigest()
+    if digest != sha256:
+        sys.exit(f'SHA256 {name} tidak cocok: {digest} != {sha256}')
+    print(f'Aplikasi terunduh: {name} sha256={digest}')
+    return data
+
+
+def collect(version, nikki, openclash, tomato, manajer_modem):
+    """Unduh terpilih + baca vendor; kembalikan (files, wwand_files).
+
+    files: dict nama tujuan di root/dzawrt-apps/ -> bytes.
+    """
+    rencana = plan(version, nikki, openclash, tomato, manajer_modem)
+    files = {}
+    for item in rencana['unduhan']:
+        data = download_pinned(item['file'], item['url'], item['sha256'])
+        if item['aplikasi'] == 'openclash-core':
+            data = gzip.decompress(data)
+            files['clash_meta'] = data
+        else:
+            files[item['file']] = data
+    if rencana['modemdata']:
+        for name, data in load_vendor('dzawrt-apps-vendor').items():
+            files[name] = data
+            print(f'modemdata tertanam (decode base64, SHA256 '
+                  f'terverifikasi): {name}')
+    else:
+        print(f'PERINGATAN: modemdata hanya .apk cabang 25, dilewati '
+              f'untuk OpenWrt {version} (tidak ada varian .ipk).')
+    wwand_files = {}
+    if rencana['wwand']:
+        wwand_files = load_vendor('wwand-packages')
+        print(f"wwand tertanam (decode base64, SHA256 "
+              f"terverifikasi): {len(wwand_files)} .apk")
+    return files, wwand_files
+
+
+def plant(rootfs_path, files, wwand_files):
+    """Tulis ulang rootfs: buang tanam lama, tanam yang terpilih."""
+    rootfs_path = pathlib.Path(rootfs_path)
+    tmp = rootfs_path.with_suffix('.apps.tmp.gz')
+    with tarfile.open(rootfs_path, 'r:gz') as src, \
+            tarfile.open(tmp, 'w:gz') as dst:
+        for member in src:
+            name = member.name.lstrip('./').rstrip('/')
+            if name in STRIP_FILES or \
+                    name.startswith(STRIP_PREFIXES):
+                continue
+            f = src.extractfile(member) if member.isfile() else None
+            dst.addfile(member, f)
+        for name, data in sorted(files.items()):
+            info = tarfile.TarInfo(f'root/dzawrt-apps/{name}')
+            info.size = len(data)
+            info.mode = 0o755 if name == 'clash_meta' else 0o644
+            dst.addfile(info, io.BytesIO(data))
+        if files:
+            script = APPS_SCRIPT.encode()
+            info = tarfile.TarInfo('etc/uci-defaults/99-zz-dzawrt-apps')
+            info.size = len(script)
+            info.mode = 0o755
+            dst.addfile(info, io.BytesIO(script))
+        for name, data in sorted(wwand_files.items()):
+            info = tarfile.TarInfo(f'root/wwand-packages/{name}')
+            info.size = len(data)
+            info.mode = 0o644
+            dst.addfile(info, io.BytesIO(data))
+        if wwand_files:
+            script = WWAND_SCRIPT.encode()
+            info = tarfile.TarInfo('etc/uci-defaults/98-dzawrt-wwand')
+            info.size = len(script)
+            info.mode = 0o755
+            dst.addfile(info, io.BytesIO(script))
+    tmp.replace(rootfs_path)
+
+
+def gate(rootfs_path, files, wwand_files):
+    """Gerbang sandbox: isi tanam benar-benar ada dan sehat."""
+    with tarfile.open(rootfs_path, 'r:gz') as tar:
+        members = {m.name.lstrip('./'): m for m in tar.getmembers()}
+        for name in files:
+            assert f'root/dzawrt-apps/{name}' in members, name
+        for name in wwand_files:
+            assert f'root/wwand-packages/{name}' in members, name
+        for script in ('etc/uci-defaults/99-zz-dzawrt-apps',
+                       'etc/uci-defaults/98-dzawrt-wwand'):
+            member = members.get(script)
+            if member is None:
+                continue
+            assert member.mode & 0o111, script
+            data = tar.extractfile(member).read()
+            check = subprocess.run(['sh', '-n'], input=data,
+                                   capture_output=True)
+            assert check.returncode == 0, (script, check.stderr)
+    print('Tanam aplikasi lulus gerbang sandbox')
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser()
+    p.add_argument('version')
+    p.add_argument('rootfs', nargs='?', default='rootfs.tar.gz')
+    p.add_argument('--nikki', type=bool_arg, default=False)
+    p.add_argument('--openclash', type=bool_arg, default=False)
+    p.add_argument('--tomato', type=bool_arg, default=False)
+    p.add_argument('--manajer-modem', choices=('wwand', 'modemmanager'),
+                   default='wwand')
+    p.add_argument('--dry-run', action='store_true',
+                   help='cetak rencana JSON tanpa jaringan/rootfs')
+    a = p.parse_args(argv)
+    if a.dry_run:
+        print(json.dumps(plan(a.version, a.nikki, a.openclash, a.tomato,
+                              a.manajer_modem), indent=2))
+        return 0
+    files, wwand_files = collect(a.version, a.nikki, a.openclash,
+                                 a.tomato, a.manajer_modem)
+    plant(a.rootfs, files, wwand_files)
+    gate(a.rootfs, files, wwand_files)
+    print(f'{len(files)} file aplikasi + {len(wwand_files)} file wwand '
+          f'tertanam di {a.rootfs}')
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())
