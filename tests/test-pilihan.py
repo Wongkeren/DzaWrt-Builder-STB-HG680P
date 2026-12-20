@@ -6,7 +6,7 @@ dua-duanya, WiFi mati tanpa package WiFi/patch, aplikasi terpilih
 saja yang ditanam (SHA256 terpaku), package vendor di repo hanya
 teks base64 (*.apk.b64, tanpa .apk binary) yang ter-decode menjadi
 .apk dengan SHA256 sama seperti aslinya, pilihan khusus cabang 25
-Nikki/OpenClash .ipk 23/24 dan wwand 25 saja, workflow memuat semua input beserta
+Nikki/OpenClash .ipk 24 dan wwand 25 saja, workflow memuat semua input beserta
 bawaannya, dan catatan release (collect-image) memuat pilihan
 terpilih beserta login root/root wajib ganti.
 """
@@ -125,7 +125,7 @@ def main():
         assert pkg in plan['packages_asu'], pkg
     print('PASS aplikasi-terpilih-saja')
 
-    # 5. Cabang 23/24: Nikki/OpenClash .ipk upstream ikut, wwand
+    # 5. Cabang 24: Nikki/OpenClash .ipk upstream ikut, wwand
     #    gagal jelas, modemdata dilewati.
     plan = dry_plan('--version', '24.10.8', '--nikki', 'true',
                     '--openclash', 'true', '--tomato', 'true',
@@ -135,13 +135,13 @@ def main():
     assert all(n.endswith('.ipk') for n, _ in unduhan[0]['anggota'])
     assert 'luci-app-openclash_0.48.002_all.ipk' in [x['file'] for x in unduhan]
     assert plan['tanam_aplikasi']['modemdata'] is False
-    plan = dry_plan('--version', '23.05.6', '--nikki', 'true',
-                    '--manajer-modem', 'modemmanager')
-    assert 'openwrt-23.05' in plan['tanam_aplikasi']['unduhan'][0]['file']
+    assert 'openwrt-24.10' in unduhan[0]['file']
+    assert all(x['file'].endswith('.ipk') for x in unduhan
+               if x['aplikasi'] in ('openclash', 'tomato'))
     proc = run([sys.executable, str(BUILD), '--dry-run',
                 '--version', '24.10.8'])  # wwand bawaan
     assert proc.returncode != 0 and 'wwand hanya' in proc.stderr
-    print('PASS ipk-23-24-wwand-25-saja')
+    print('PASS ipk-24-wwand-25-saja')
 
     # 6. Filter package tertanam (unit select_assets + semua mati
     #    tanpa unduh release, tanam lama dibuang).
@@ -157,6 +157,10 @@ def main():
     picked = mod.select_assets(
         release, '25.12.6', mod.wanted_for(['panel_dzawrt']))
     assert sorted(picked) == ['dzawrt']
+    picked = mod.select_assets(
+        release, '24.10.8', mod.wanted_for(['dzaparental']))
+    assert sorted(picked) == ['dzaparental']
+    assert picked['dzaparental']['name'].endswith('.ipk')
     assert mod.wanted_for([]) == ()
     with tempfile.TemporaryDirectory() as td:
         rootfs = fake_rootfs(td, {
@@ -278,6 +282,7 @@ def main():
         assert f'default: {default}' in match.group(1), name
         assert f'inputs.{name}' in siap, name
     assert "options: ['wwand', 'modemmanager']" in siap
+    assert "options: ['25.12.6', '24.10.8']" in siap
     print('PASS workflow-input')
 
     # 9. Notes release memuat pilihan terpilih + isi + langkah +

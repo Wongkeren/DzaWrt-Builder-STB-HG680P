@@ -6,7 +6,7 @@ on:
         description: Versi OpenWrt
         type: choice
         default: '25.12.6'
-        options: ['25.12.6', '24.10.8', '23.05.6']
+        options: ['25.12.6', '24.10.8']
       partition_mib:
         description: Partisi rootfs MiB
         type: choice
@@ -27,11 +27,11 @@ on:
         type: boolean
         default: true
       nikki:
-        description: Aplikasi Nikki (23/24 .ipk, 25 .apk)
+        description: Aplikasi Nikki (24 .ipk, 25 .apk)
         type: boolean
         default: false
       openclash:
-        description: Aplikasi OpenClash + core mihomo (23/24 .ipk, 25 .apk)
+        description: Aplikasi OpenClash + core mihomo (24 .ipk, 25 .apk)
         type: boolean
         default: false
       tomato:
