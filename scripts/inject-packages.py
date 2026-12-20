@@ -4,7 +4,7 @@
 Builder STB terhubung ke Builder Package: saat build, script ini
 mengambil release package per versi OpenWrt yang sama dari repo
 Builder Package (tag latest-package-<versi>), memilih format yang
-cocok (.ipk untuk 23.05.6/24.10.8, .apk untuk 25.12.6), memverifikasi
+cocok (.ipk untuk 24.10.8, .apk untuk 25.12.6), memverifikasi
 SHA256 terhadap SHA256SUMS.txt release, lalu menanam file package ke
 rootfs di /root/dzawrt-packages/ beserta skrip first-boot
 /etc/uci-defaults/99-zz-dzawrt-packages yang memasangnya offline
@@ -91,7 +91,12 @@ exit 0
 
 
 def ext_for(version):
-    return 'apk' if version.startswith('25.') else 'ipk'
+    if version.startswith('25.'):
+        return 'apk'
+    if version.startswith('24.'):
+        return 'ipk'
+    raise ValueError(f'versi OpenWrt {version} tidak didukung, '
+                     'pilih 24.10.8 atau 25.12.6')
 
 
 def fetch(url):
