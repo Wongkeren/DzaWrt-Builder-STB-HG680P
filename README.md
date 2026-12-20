@@ -2,13 +2,13 @@
 
 Builder firmware OpenWrt profesional untuk STB **HG680P (Amlogic S905X)**, dikembangkan dan dikelola secara mandiri oleh **DzaWrt** — spesialis OpenWrt untuk STB Amlogic, modem USB, dan jaringan rumahan.
 
-Build berjalan sepenuhnya di GitHub Actions. Satu kali klik menghasilkan image firmware siap uji flash, lengkap dengan checksum, tanpa perlu build lokal. Pilihan workflow sama dengan builder DzaWrt: versi, partisi, kernel, WiFi internal, aplikasi, dan manajer modem — isi image mengikuti pilihan itu persis, dan catatan Release hasil build menyebut pilihan yang dipakai.
+Build berjalan sepenuhnya di GitHub Actions. Satu kali klik menghasilkan image firmware siap uji flash, lengkap dengan checksum, tanpa perlu build lokal. Pilihan workflow sama dengan builder DzaWrt: versi, partisi, sumber kernel (ophub bawaan atau Flippy), cabang kernel, WiFi internal, aplikasi, dan manajer modem — isi image mengikuti pilihan itu persis, dan catatan Release hasil build menyebut pilihan yang dipakai.
 
 ## Keahlian
 
 - Firmware OpenWrt untuk STB Amlogic S905X (HG680P)
 - Rootfs armsr/armv8 dari ASU resmi OpenWrt
-- Packaging image ophub untuk board `s905x`
+- Packaging image untuk board `s905x`, kernel ophub stable atau seri Flippy
 - Konfigurasi siap pakai: dnsmasq-full, tethering USB, modem, panel DzaWrt
 - Otomasi build dan rilis yang rapi dan dapat diulang
 
@@ -18,10 +18,11 @@ Build berjalan sepenuhnya di GitHub Actions. Satu kali klik menghasilkan image f
 |---|---|---|---|
 | `version` | choice | `25.12.6` | Versi OpenWrt: 25.12.6 / 24.10.8 / 23.05.6 |
 | `partition_mib` | choice | `1536` | Partisi rootfs MiB: 1024 / 1536 / 2048 / 3072 / 4096 |
-| `kernel` | choice | `6.12.y` | Kernel ophub: 6.12.y / 6.6.y / 6.1.y |
+| `sumber_kernel` | choice | `ophub` | Sumber kernel: `ophub` (kernel_stable, bawaan) atau `flippy` (kernel seri Flippy, tag kernel_flippy) |
+| `kernel` | choice | `6.12.y` | Cabang kernel: 6.12.y / 6.6.y / 6.1.y, berlaku untuk kedua sumber |
 | `wifi_internal` | boolean | `true` | WiFi internal: AP DzaWrt aktif habis flash. Mati = tanpa package WiFi dan tanpa patch wifi-on |
-| `nikki` | boolean | `false` | Nikki 1.27.0 + mihomo-meta 1.19.35, hanya 25.12.6 |
-| `openclash` | boolean | `false` | OpenClash 0.48.002 + core mihomo 1.19.35, hanya 25.12.6 |
+| `nikki` | boolean | `false` | Nikki + mihomo-meta (23.05 v1.25.0, 24.10 v1.27.0 .ipk, 25 .apk) |
+| `openclash` | boolean | `false` | OpenClash 0.48.002 + core mihomo 1.19.35 (.ipk 23/24, .apk 25) |
 | `tomato` | boolean | `false` | Tomato Tunnel 1.8.2 + add-on xray (.apk 25, .ipk 23/24) |
 | `adguard` | boolean | `false` | AdGuard Home dari feed resmi OpenWrt lewat ASU |
 | `dzaparental` | boolean | `false` | dzaparental + LuCI (kontrol orang tua) |
@@ -43,13 +44,13 @@ Build berjalan sepenuhnya di GitHub Actions. Satu kali klik menghasilkan image f
 2. Patch wifi-on ditanam hanya bila `wifi_internal` menyala: AP internal aktif sendiri habis flash, SSID `DzaWrt`, aman bila radio belum terdeteksi (menunggu lewat hotplug; sekali berhasil, WiFi pilihan pengguna tidak dinyalakan ulang).
 3. Package DzaWrt terpilih (dzaparental, panel DzaWrt, JarvisWrt) diambil dari Release Builder Package OpenWrt per versi yang sama (`latest-package-<versi>`; `.ipk` untuk 23.05.6/24.10.8, `.apk` untuk 25.12.6), diverifikasi SHA256, ditanam ke rootfs, dan terpasang offline saat boot pertama. Bila Release package belum ada, build tetap lanjut dengan peringatan di log.
 4. Aplikasi terpilih (Nikki, OpenClash + core mihomo ke `/etc/openclash/core/clash_meta`, Tomato + xray) diunduh dari upstream dengan SHA256 terpaku, ditanam ke `/root/dzawrt-apps/`, dan terpasang offline saat boot pertama. AdGuard Home masuk lewat ASU. modemdata selalu ikut pada cabang 25; wwand tertanam bila manajer modem `wwand`. Keduanya berasal dari package vendor base64 (`*.apk.b64` di repo) yang di-decode menjadi .apk dan diverifikasi SHA256-nya saat build sebelum ditanam.
-5. Rootfs dipaketkan untuk board HG680P `s905x` dengan kernel ophub pilihan.
+5. Sebelum packaging, `scripts/cek-kernel.py` memastikan asset kernel sumber+cabang terpilih ada di Release ophub/kernel (tag `kernel_stable` untuk ophub, `kernel_flippy` untuk Flippy) dan mencatat nama file + SHA256 upstream ke log build; build gagal jelas bila asset tidak ada. Rootfs lalu dipaketkan untuk board HG680P `s905x` dengan kernel pilihan itu.
 6. Image diverifikasi, dihitung SHA256-nya, lalu diterbitkan ke Release `latest-hg680p` dengan catatan isi build terpilih, update, kelemahan/belum teruji, serta syarat dan langkah pasang.
 
 ## Cara pakai
 
 1. Buka tab **Actions** → **Builder STB HG680P** → **Run workflow**.
-2. Pilih versi OpenWrt, ukuran partisi, kernel, WiFi internal, aplikasi (Nikki/OpenClash/Tomato/AdGuard Home/dzaparental/panel DzaWrt/JarvisWrt), dan manajer modem sesuai tabel pilihan di atas.
+2. Pilih versi OpenWrt, ukuran partisi, sumber kernel (ophub/Flippy), cabang kernel, WiFi internal, aplikasi (Nikki/OpenClash/Tomato/AdGuard Home/dzaparental/panel DzaWrt/JarvisWrt), dan manajer modem sesuai tabel pilihan di atas.
 3. Tunggu build selesai (tanda hijau).
 4. Unduh image dari **Releases** (`latest-hg680p`), verifikasi SHA256, lalu flash sesuai prosedur perangkat Anda.
 5. Buka LuCI di `http://192.168.1.1`, login dengan user `root` dan password `root`, lalu **wajib langsung ganti password root** sebelum perangkat dipakai.
@@ -71,6 +72,7 @@ Langkah berurutan:
 ## Kelemahan / belum teruji
 
 - Yang diflash hanya image `.img.gz` hasil packaging. Rootfs saja bukan image flash.
+- Kernel Flippy adalah pilihan tambahan berdampingan dengan ophub, bukan pengganti: boot kernel Flippy di HG680P asli belum terbukti. Uji image Flippy di microSD dulu, jangan langsung eMMC; bila gagal boot, cabut microSD dan build ulang dengan sumber kernel ophub.
 - Build yang sukses di GitHub bukan jaminan boot di semua unit. Boot, WiFi internal, modem, tethering, dan pemasangan aplikasi/package saat boot pertama tetap wajib diuji di perangkat asli sebelum dipakai harian (log di `/root/dzawrt-apps/install.log` dan `/root/dzawrt-packages/install.log`).
 - Nikki/OpenClash ikut di 23/24 lewat .ipk upstream dan di 25 lewat .apk; modemdata dan wwand hanya cabang 25 (.apk), jadi pada 23.05.6/24.10.8 modemdata dilewati dan manajer modemnya ModemManager.
 - AdGuard Home perlu pengaturan port DNS/web UI agar tidak bentrok dengan dnsmasq-full (53) dan LuCI (80).
@@ -79,7 +81,7 @@ Langkah berurutan:
 
 ## Dukungan
 
-Pertanyaan, laporan masalah, dan permintaan fitur silakan dibuka melalui tab **Issues** di repositori ini. Sertakan versi OpenWrt, kernel, ukuran partisi, pilihan workflow, dan log yang relevan agar dapat ditindaklanjuti dengan cepat.
+Pertanyaan, laporan masalah, dan permintaan fitur silakan dibuka melalui tab **Issues** di repositori ini. Sertakan versi OpenWrt, sumber+cabang kernel, ukuran partisi, pilihan workflow, dan log yang relevan agar dapat ditindaklanjuti dengan cepat.
 
 ---
 
