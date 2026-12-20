@@ -104,9 +104,17 @@ for i in range(120):
         print('Download rootfs', url)
         download(url, a.out, rootfs.get('sha256'))
         pathlib.Path(a.out + '.json').write_text(json.dumps(body, indent=2))
+        # Patch wifi-on DzaWrt selalu ditanam + gerbang sandbox,
+        # apa pun keadaan release package.
+        import subprocess
+        rc = subprocess.run(
+            [sys.executable,
+             str(root / 'scripts/inject-wifi-on.py'), a.out]
+        ).returncode
+        if rc != 0:
+            sys.exit('Penanaman patch wifi-on gagal (gerbang sandbox)')
         # Terhubung ke Builder Package: tanam package release per
         # versi yang sama (.ipk/.apk cocok) ke rootfs.
-        import subprocess
         rc = subprocess.run(
             [sys.executable,
              str(root / 'scripts/inject-packages.py'), a.version, a.out]
