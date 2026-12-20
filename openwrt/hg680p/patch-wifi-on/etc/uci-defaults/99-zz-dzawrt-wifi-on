@@ -1,0 +1,7 @@
+#!/bin/sh
+# Patch wifi-on DzaWrt: jalankan pengaktif AP sekali di boot pertama.
+# Nama 99-zz supaya berjalan sesudah defaults bawaan, saat
+# konfigurasi wireless sudah terbentuk. Aman bila radio belum ada:
+# script utama memasang pemicu hotplug dan berhenti tanpa error.
+[ -x /usr/lib/dzawrt/wifi-on.sh ] && /usr/lib/dzawrt/wifi-on.sh firstboot
+exit 0

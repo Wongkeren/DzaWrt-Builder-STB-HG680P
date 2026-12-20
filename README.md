@@ -21,6 +21,7 @@ Build berjalan sepenuhnya di GitHub Actions. Satu kali klik menghasilkan image f
 - Login LuCI pertama: user `root`, password `root`
 - Hasil berupa image `.img.gz` terverifikasi gzip beserta `SHA256SUMS.txt`
 - Terhubung ke **Builder Package OpenWrt**: package DzaWrt terbaru per versi yang sama (dzaparental, panel DzaWrt, JarvisWrt) otomatis tertanam dan terpasang saat boot pertama
+- Patch **wifi-on DzaWrt**: AP internal aktif sendiri habis flash, SSID `DzaWrt`, aman bila radio belum terdeteksi (menunggu lewat hotplug; sekali berhasil, WiFi pilihan pengguna tidak dinyalakan ulang). Berlaku untuk radio varian mana pun yang terdeteksi driver-nya
 - Rilis terbaru saja: build sukses berikutnya mengganti rilis sebelumnya
 
 ## Cara kerja
