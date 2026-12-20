@@ -1,1 +1,1 @@
-Builder firmware OpenWrt khusus STB HG680P (Amlogic S905X) DzaWrt: rootfs ASU resmi armsr/armv8, packaging ophub, hasil .img.gz + SHA256 siap uji flash lewat GitHub Actions.
+Builder firmware OpenWrt profesional untuk STB HG680P (Amlogic S905X) oleh DzaWrt, developer mandiri OpenWrt: rootfs ASU resmi armsr/armv8, packaging ophub, image .img.gz + SHA256 siap uji flash via GitHub Actions.
