@@ -18,10 +18,10 @@ on:
         default: 'ophub'
         options: ['ophub', 'flippy']
       kernel:
-        description: Cabang kernel
+        description: Cabang kernel lengkap ophub/Flippy (6.12.y bawaan terbukti boot)
         type: choice
         default: '6.12.y'
-        options: ['6.12.y', '6.6.y', '6.1.y']
+        options: ['6.18.y', '6.12.y', '6.6.y', '6.1.y', '5.15.y', '5.10.y', '5.4.y']
       wifi_internal:
         description: WiFi internal (AP DzaWrt aktif habis flash)
         type: boolean

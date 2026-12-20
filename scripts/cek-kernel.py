@@ -14,6 +14,10 @@ tercatat adalah digest upstream saat build dimulai.
 import argparse, json, sys, urllib.request
 
 TAG = {"ophub": "kernel_stable", "flippy": "kernel_flippy"}
+# Cabang yang benar-benar ada sebagai asset di kedua Release upstream
+# (dicek 2026-12-21: kernel_stable dan kernel_flippy sama-sama punya
+# 6.18/6.12/6.6/6.1/5.15/5.10/5.4). Bawaan workflow tetap 6.12.y.
+CABANG = ("6.18.y", "6.12.y", "6.6.y", "6.1.y", "5.15.y", "5.10.y", "5.4.y")
 
 
 def pilih_asset(assets, cabang):
@@ -37,7 +41,7 @@ def pilih_asset(assets, cabang):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--sumber", choices=sorted(TAG), default="ophub")
-    ap.add_argument("--kernel", default="6.12.y")
+    ap.add_argument("--kernel", choices=CABANG, default="6.12.y")
     args = ap.parse_args()
     tag = TAG[args.sumber]
     url = f"https://api.github.com/repos/ophub/kernel/releases/tags/{tag}"

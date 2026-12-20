@@ -64,7 +64,7 @@ def main():
     assert plan['aplikasi'] == {
         'nikki': False, 'openclash': False, 'tomato': False,
         'adguard': False, 'dzaparental': False, 'panel_dzawrt': True,
-        'jarviswrt': False}
+        'jarviswrt': False, 'optimasi_starlink': False}
     assert plan['manajer_modem'] == 'wwand'
     assert plan['package_tertanam'] == ['panel_dzawrt']
     tanam = plan['tanam_aplikasi']
