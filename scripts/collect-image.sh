@@ -50,6 +50,7 @@ for f in dist/*.img.gz; do gzip -t "$f"; done
   echo
   echo "- Rootfs dari ASU resmi OpenWrt (armsr/armv8), dipaketkan untuk board s905x."
   echo "- Package DzaWrt versi OpenWrt yang sama (dzaparental + LuCI, panel DzaWrt, JarvisWrt) tertanam dan terpasang offline saat boot pertama bila Release package-nya sudah terbit sebelum build ini; switch JarvisWrt tetap OFF."
+  echo "- Patch wifi-on DzaWrt: AP internal aktif sendiri habis flash dengan SSID DzaWrt, aman bila radio belum terdeteksi (menunggu lewat hotplug, sekali berhasil tidak menyalakan ulang WiFi pilihan pengguna)."
   echo "- Release ini menggantikan image sebelumnya pada tag yang sama."
   echo
   echo "## Syarat dan langkah pasang"
