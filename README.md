@@ -19,7 +19,7 @@ Build berjalan sepenuhnya di GitHub Actions. Satu kali klik menghasilkan image f
 | `version` | choice | `25.12.6` | Versi OpenWrt: 25.12.6 / 24.10.8 / 23.05.6 |
 | `partition_mib` | choice | `1536` | Partisi rootfs MiB: 1024 / 1536 / 2048 / 3072 / 4096 |
 | `sumber_kernel` | choice | `ophub` | Sumber kernel: `ophub` (kernel_stable, bawaan) atau `flippy` (kernel seri Flippy, tag kernel_flippy) |
-| `kernel` | choice | `6.12.y` | Cabang kernel: 6.12.y / 6.6.y / 6.1.y, berlaku untuk kedua sumber |
+| `kernel` | choice | `6.12.y` | Cabang kernel lengkap sesuai asset upstream kedua sumber (ophub kernel_stable dan Flippy kernel_flippy): 6.18.y / 6.12.y (bawaan) / 6.6.y / 6.1.y / 5.15.y / 5.10.y / 5.4.y. Bawaan 6.12.y yang terbukti boot; cabang lain belum terbukti boot di HG680P, uji microSD dulu |
 | `wifi_internal` | boolean | `true` | WiFi internal: AP DzaWrt aktif habis flash. Mati = tanpa package WiFi dan tanpa patch wifi-on |
 | `nikki` | boolean | `false` | Nikki + mihomo-meta (23.05 v1.25.0, 24.10 v1.27.0 .ipk, 25 .apk) |
 | `openclash` | boolean | `false` | OpenClash 0.48.002 + core mihomo 1.19.35 (.ipk 23/24, .apk 25) |
@@ -72,7 +72,7 @@ Langkah berurutan:
 ## Kelemahan / belum teruji
 
 - Yang diflash hanya image `.img.gz` hasil packaging. Rootfs saja bukan image flash.
-- Kernel Flippy adalah pilihan tambahan berdampingan dengan ophub, bukan pengganti: boot kernel Flippy di HG680P asli belum terbukti. Uji image Flippy di microSD dulu, jangan langsung eMMC; bila gagal boot, cabut microSD dan build ulang dengan sumber kernel ophub.
+- Kernel Flippy adalah pilihan tambahan berdampingan dengan ophub, bukan pengganti: boot kernel Flippy di HG680P asli belum terbukti. Begitu juga cabang selain ophub 6.12.y (termasuk 6.18.y terbaru dan cabang lama 5.15.y/5.10.y/5.4.y) belum terbukti boot di HG680P asli. Uji image-nya di microSD dulu, jangan langsung eMMC; bila gagal boot, cabut microSD dan build ulang dengan ophub 6.12.y.
 - Build yang sukses di GitHub bukan jaminan boot di semua unit. Boot, WiFi internal, modem, tethering, dan pemasangan aplikasi/package saat boot pertama tetap wajib diuji di perangkat asli sebelum dipakai harian (log di `/root/dzawrt-apps/install.log` dan `/root/dzawrt-packages/install.log`).
 - Nikki/OpenClash ikut di 23/24 lewat .ipk upstream dan di 25 lewat .apk; modemdata dan wwand hanya cabang 25 (.apk), jadi pada 23.05.6/24.10.8 modemdata dilewati dan manajer modemnya ModemManager.
 - AdGuard Home perlu pengaturan port DNS/web UI agar tidak bentrok dengan dnsmasq-full (53) dan LuCI (80).
