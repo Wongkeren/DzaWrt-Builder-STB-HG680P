@@ -14,7 +14,7 @@ pilihan="${4:-}"
 # Nilai pilihan; bawaan sama dengan bawaan workflow.
 wifi_internal=true; nikki=false; openclash=false; tomato=false
 adguard=false; dzaparental=false; panel_dzawrt=true; jarviswrt=false
-manajer_modem=wwand
+manajer_modem=wwand; sumber_kernel=ophub
 for kv in $pilihan; do
   case "$kv" in
     wifi_internal=*) wifi_internal="${kv#*=}" ;;
@@ -26,6 +26,7 @@ for kv in $pilihan; do
     panel_dzawrt=*) panel_dzawrt="${kv#*=}" ;;
     jarviswrt=*) jarviswrt="${kv#*=}" ;;
     manajer_modem=*) manajer_modem="${kv#*=}" ;;
+    sumber_kernel=*) sumber_kernel="${kv#*=}" ;;
   esac
 done
 ya_tidak() { [ "$1" = "true" ] && echo "ya" || echo "tidak"; }
@@ -82,14 +83,14 @@ for f in dist/*.img.gz; do gzip -t "$f"; done
 {
   echo "## Hasil build"
   echo
-  echo "- Image firmware STB HG680P (Amlogic S905X), OpenWrt $version, kernel ophub $kernel, partisi rootfs $partition_mib MiB."
+  echo "- Image firmware STB HG680P (Amlogic S905X), OpenWrt $version, kernel $sumber_kernel $kernel, partisi rootfs $partition_mib MiB."
   for f in dist/*.img.gz; do echo "- File: \`$(basename "$f")\` ($(du -h "$f" | cut -f1))"; done
   echo "- Tanggal build (UTC): $(date -u '+%Y-%m-%d %H:%M')"
-  echo "- Pilihan workflow build ini: wifi_internal=$wifi_internal nikki=$nikki openclash=$openclash tomato=$tomato adguard=$adguard dzaparental=$dzaparental panel_dzawrt=$panel_dzawrt jarviswrt=$jarviswrt manajer_modem=$manajer_modem"
+  echo "- Pilihan workflow build ini: sumber_kernel=$sumber_kernel wifi_internal=$wifi_internal nikki=$nikki openclash=$openclash tomato=$tomato adguard=$adguard dzaparental=$dzaparental panel_dzawrt=$panel_dzawrt jarviswrt=$jarviswrt manajer_modem=$manajer_modem"
   echo
   echo "## Isi build terpilih"
   echo
-  echo "- Versi OpenWrt: $version; kernel ophub: $kernel; partisi rootfs: $partition_mib MiB."
+  echo "- Versi OpenWrt: $version; sumber kernel: $sumber_kernel; cabang kernel: $kernel; partisi rootfs: $partition_mib MiB."
   echo "- WiFi internal: $(ya_tidak "$wifi_internal")$([ "$wifi_internal" = "true" ] && echo ' (AP DzaWrt aktif sendiri habis flash)' || echo ' (tanpa package WiFi dan tanpa patch wifi-on)')."
   echo "- Aplikasi terpilih:$aplikasi."
   echo "- Manajer modem: $manajer_teks. Hanya satu manajer modem, tidak pernah dua-duanya."
@@ -98,6 +99,11 @@ for f in dist/*.img.gz; do gzip -t "$f"; done
   echo
   echo "## Update / isi"
   echo
+  if [ "$sumber_kernel" = "flippy" ]; then
+    echo "- Kernel seri Flippy (Release ophub/kernel tag kernel_flippy) cabang $kernel; nama file dan SHA256 kernel upstream tercatat di log build langkah Cek kernel upstream."
+  else
+    echo "- Kernel ophub stable (Release ophub/kernel tag kernel_stable) cabang $kernel; nama file dan SHA256 kernel upstream tercatat di log build langkah Cek kernel upstream."
+  fi
   echo "- Rootfs dari ASU resmi OpenWrt (armsr/armv8), dipaketkan untuk board s905x, hostname Dza-Wrt, zona waktu Asia/Jakarta, dnsmasq-full, tethering USB."
   [ "$wifi_internal" = "true" ] && echo "- Patch wifi-on DzaWrt: AP internal aktif sendiri habis flash dengan SSID DzaWrt, aman bila radio belum terdeteksi (menunggu lewat hotplug, sekali berhasil tidak menyalakan ulang WiFi pilihan pengguna)."
   if [ "$nikki" = "true" ]; then case "$version" in 23.*) echo "- Nikki 1.25.0 .ipk upstream tertanam (release Nikki terbaru tidak lagi menerbitkan asset 23.05), SHA256 tar dan .ipk terpaku, terpasang offline saat boot pertama.";; 24.*) echo "- Nikki 1.27.0 + mihomo-meta 1.19.35 .ipk upstream tertanam, SHA256 tar dan .ipk terpaku, terpasang offline saat boot pertama.";; *) echo "- Nikki 1.27.0 + mihomo-meta 1.19.35 .apk tertanam dari feed resmi Nikki, SHA256 terpaku, terpasang offline saat boot pertama.";; esac; fi
@@ -125,6 +131,7 @@ for f in dist/*.img.gz; do gzip -t "$f"; done
   echo
   echo "## Kelemahan / belum teruji"
   echo
+  [ "$sumber_kernel" = "flippy" ] && echo "- Kernel Flippy belum terbukti boot di HG680P asli: uji di microSD dulu, jangan langsung eMMC. Bila gagal boot, cabut microSD dan build ulang dengan sumber kernel ophub."
   echo "- Build berhasil dan SHA256 cocok bukan bukti boot: boot, WiFi internal, modem, dan tethering belum teruji di STB asli untuk image ini."
   echo "- Pemasangan aplikasi/package saat boot pertama belum terbukti di hardware; lognya di /root/dzawrt-apps/install.log dan /root/dzawrt-packages/install.log."
   echo "- Nikki/OpenClash pada build ini memakai format sesuai versi $version (.ipk upstream 23/24, .apk 25); modemdata dan wwand hanya cabang 25, pada 23/24 modemdata dilewati dan manajer modem ModemManager."
