@@ -52,11 +52,15 @@ for f in dist/*.img.gz; do gzip -t "$f"; done
   echo "- Package DzaWrt versi OpenWrt yang sama (dzaparental + LuCI, panel DzaWrt, JarvisWrt) tertanam dan terpasang offline saat boot pertama bila Release package-nya sudah terbit sebelum build ini; switch JarvisWrt tetap OFF."
   echo "- Release ini menggantikan image sebelumnya pada tag yang sama."
   echo
-  echo "## Cara pakai"
+  echo "## Syarat dan langkah pasang"
   echo
-  echo "1. Uji dulu dari microSD, jangan langsung eMMC."
-  echo "2. Login LuCI pertama: http://192.168.1.1 — user \`root\`, password \`root\`."
-  echo "3. WAJIB ganti password root segera setelah login pertama, sebelum perangkat dipakai."
+  echo "Syarat: STB HG680P (Amlogic S905X) saja, microSD kosong untuk uji, kabel LAN, cadangan konfigurasi lama."
+  echo
+  echo "1. Cocokkan SHA256 image, tulis ke microSD dengan balenaEtcher/Rufus."
+  echo "2. Masukkan microSD ke STB mati, nyalakan, tunggu boot pertama beberapa menit (package DzaWrt terpasang otomatis)."
+  echo "3. Buka http://192.168.1.1, login user \`root\` password \`root\`, langsung ganti password root."
+  echo "4. Cek internet/WiFi/modem. Beres dan yakin, baru pertimbangkan eMMC. Gagal boot: cabut microSD, STB kembali semula."
+  echo "5. Remote jauh JarvisWrt wajib Tailscale: pasang di STB dan HP/PC, login akun sama, pakai alamat 100.x.x.x STB. Lokal di rumah tidak wajib Tailscale."
   echo
   echo "## Kelemahan / belum teruji"
   echo

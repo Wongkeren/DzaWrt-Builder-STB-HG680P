@@ -38,6 +38,20 @@ Build berjalan sepenuhnya di GitHub Actions. Satu kali klik menghasilkan image f
 4. Unduh image dari **Releases** (`latest-hg680p`), verifikasi SHA256, lalu flash sesuai prosedur perangkat Anda.
 5. Buka LuCI di `http://192.168.1.1`, login dengan user `root` dan password `root`, lalu **wajib langsung ganti password root** sebelum perangkat dipakai.
 
+## Syarat dan langkah flash (pemula)
+
+Syarat: STB HG680P (Amlogic S905X), microSD kosong untuk uji pertama, kabel LAN, PC/HP untuk membuka LuCI, dan cadangan konfigurasi lama. Image ini khusus HG680P, jangan dipasang di STB lain.
+
+Langkah berurutan:
+
+1. Unduh image `.img.gz` dan `SHA256SUMS.txt` dari Release, cocokkan SHA256-nya.
+2. Tulis image ke microSD dengan balenaEtcher atau Rufus.
+3. Matikan STB, masukkan microSD, nyalakan. Tunggu beberapa menit pada boot pertama (package DzaWrt terpasang otomatis saat itu).
+4. Sambungkan kabel LAN, buka `http://192.168.1.1` di browser.
+5. Login user `root`, password `root`. Langsung ganti password root di LuCI → System → Administration.
+6. Cek internet, WiFi, dan modem. Bila semua beres dan Anda yakin, baru pertimbangkan pasang ke eMMC. Bila gagal boot, cabut microSD dan STB kembali seperti semula.
+7. Untuk remote jauh JarvisWrt: pasang Tailscale di STB dan HP/PC dengan akun yang sama, lalu ikuti langkah JarvisWrt di repo Builder Package OpenWrt. Untuk lokal di rumah, Tailscale tidak wajib.
+
 ## Catatan penting
 
 - Yang diflash hanya image `.img.gz` hasil packaging. Rootfs saja bukan image flash.
