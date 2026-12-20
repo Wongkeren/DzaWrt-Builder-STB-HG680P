@@ -18,10 +18,10 @@ on:
         default: 'ophub'
         options: ['ophub', 'flippy']
       kernel:
-        description: Cabang kernel
+        description: Cabang kernel lengkap ophub/Flippy (6.12.y bawaan terbukti boot)
         type: choice
         default: '6.12.y'
-        options: ['6.12.y', '6.6.y', '6.1.y']
+        options: ['6.18.y', '6.12.y', '6.6.y', '6.1.y', '5.15.y', '5.10.y', '5.4.y']
       wifi_internal:
         description: WiFi internal (AP DzaWrt aktif habis flash)
         type: boolean
@@ -54,6 +54,10 @@ on:
         description: JarvisWrt (remote OpenWrt, switch tetap OFF)
         type: boolean
         default: false
+      optimasi_starlink:
+        description: Optimasi Starlink (dibuat oleh DzaWrt, master OFF)
+        type: boolean
+        default: false
       manajer_modem:
         description: Manajer modem (wwand hanya 25.12.6)
         type: choice
@@ -79,7 +83,8 @@ jobs:
           --adguard '${{ inputs.adguard }}'
           --dzaparental '${{ inputs.dzaparental }}'
           --panel-dzawrt '${{ inputs.panel_dzawrt }}'
-          --jarviswrt '${{ inputs.jarviswrt }}'
+          --jarviswrt '${{ inputs.jarviswrt }}' \
+          --optimasi-starlink '${{ inputs.optimasi_starlink }}'
           --manajer-modem '${{ inputs.manajer_modem }}'
       - name: Cek kernel upstream (SHA256 tercatat)
         run: python3 scripts/cek-kernel.py --sumber '${{ inputs.sumber_kernel }}' --kernel '${{ inputs.kernel }}'
@@ -104,7 +109,7 @@ jobs:
             adguard=${{ inputs.adguard }}
             dzaparental=${{ inputs.dzaparental }}
             panel_dzawrt=${{ inputs.panel_dzawrt }}
-            jarviswrt=${{ inputs.jarviswrt }}
+            jarviswrt=${{ inputs.jarviswrt }} optimasi_starlink=${{ inputs.optimasi_starlink }}
             manajer_modem=${{ inputs.manajer_modem }}
         run: bash scripts/collect-image.sh '${{ inputs.version }}' '${{ inputs.kernel }}' '${{ inputs.partition_mib }}' "$PILIHAN"
       - uses: actions/upload-artifact@v4
