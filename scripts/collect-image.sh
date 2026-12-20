@@ -39,6 +39,6 @@ fi
 ls -lh dist
 for f in dist/*.img.gz; do gzip -t "$f"; done
 (cd dist && sha256sum *.img.gz > SHA256SUMS.txt)
-printf 'Image HG680P OpenWrt %s, kernel %s, partisi %s MiB. Uji hardware tetap wajib.\n' \
+printf 'Image HG680P OpenWrt %s, kernel %s, partisi %s MiB.\n\nLogin LuCI pertama: http://192.168.1.1 — user `root`, password `root`.\nWAJIB ganti password root segera setelah login pertama, sebelum perangkat dipakai.\n\nUji hardware tetap wajib.\n' \
     "$version" "$kernel" "$partition_mib" > dist/notes.md
 echo "OK: $found image terkumpul di dist/"

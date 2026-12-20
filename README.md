@@ -18,6 +18,7 @@ Build berjalan sepenuhnya di GitHub Actions. Satu kali klik menghasilkan image f
 - Pilihan ukuran partisi rootfs: 1024 / 1536 / 2048 / 3072 / 4096 MiB
 - Pilihan kernel ophub: 6.12.y (bawaan), 6.6.y, 6.1.y
 - IP LAN bawaan `192.168.1.1`, hostname `Dza-Wrt`, zona waktu Asia/Jakarta
+- Login LuCI pertama: user `root`, password `root`
 - Hasil berupa image `.img.gz` terverifikasi gzip beserta `SHA256SUMS.txt`
 - Rilis terbaru saja: build sukses berikutnya mengganti rilis sebelumnya
 
@@ -33,12 +34,13 @@ Build berjalan sepenuhnya di GitHub Actions. Satu kali klik menghasilkan image f
 2. Pilih versi OpenWrt, ukuran partisi, dan kernel.
 3. Tunggu build selesai (tanda hijau).
 4. Unduh image dari **Releases** (`latest-hg680p`), verifikasi SHA256, lalu flash sesuai prosedur perangkat Anda.
+5. Buka LuCI di `http://192.168.1.1`, login dengan user `root` dan password `root`, lalu **wajib langsung ganti password root** sebelum perangkat dipakai.
 
 ## Catatan penting
 
 - Yang diflash hanya image `.img.gz` hasil packaging. Rootfs saja bukan image flash.
 - Build yang sukses di GitHub bukan jaminan boot di semua unit. WiFi internal, modem, dan tethering tetap wajib diuji di perangkat asli sebelum dipakai harian.
-- Ganti password bawaan setelah instalasi pertama.
+- Password bawaan `root` hanya untuk login pertama. **Wajib ganti password root segera setelah login pertama** — jangan biarkan password bawaan terpasang, terutama bila perangkat terhubung ke jaringan yang tidak sepenuhnya Anda kendalikan.
 - Flash firmware selalu berisiko. Cadangkan konfigurasi dan data Anda terlebih dahulu; segala risiko kerusakan perangkat menjadi tanggung jawab pengguna.
 
 ## Dukungan
