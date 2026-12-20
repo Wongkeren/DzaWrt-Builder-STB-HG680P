@@ -131,7 +131,7 @@ for f in dist/*.img.gz; do gzip -t "$f"; done
   echo
   echo "## Kelemahan / belum teruji"
   echo
-  [ "$sumber_kernel" = "flippy" ] && echo "- Kernel Flippy belum terbukti boot di HG680P asli: uji di microSD dulu, jangan langsung eMMC. Bila gagal boot, cabut microSD dan build ulang dengan sumber kernel ophub."
+  if [ "$sumber_kernel" = "flippy" ] || [ "$kernel" != "6.12.y" ]; then echo "- Kernel $sumber_kernel cabang $kernel belum terbukti boot di HG680P asli (yang terbukti ophub 6.12.y): uji di microSD dulu, jangan langsung eMMC. Bila gagal boot, cabut microSD dan build ulang dengan ophub 6.12.y."; fi
   echo "- Build berhasil dan SHA256 cocok bukan bukti boot: boot, WiFi internal, modem, dan tethering belum teruji di STB asli untuk image ini."
   echo "- Pemasangan aplikasi/package saat boot pertama belum terbukti di hardware; lognya di /root/dzawrt-apps/install.log dan /root/dzawrt-packages/install.log."
   echo "- Nikki/OpenClash pada build ini memakai format sesuai versi $version (.ipk upstream 23/24, .apk 25); modemdata dan wwand hanya cabang 25, pada 23/24 modemdata dilewati dan manajer modem ModemManager."
