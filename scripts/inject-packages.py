@@ -34,6 +34,7 @@ GROUPS = {
     'dzaparental': ('dzaparental', 'luci-app-dzaparental'),
     'panel_dzawrt': ('dzawrt',),
     'jarviswrt': ('jarviswrt',),
+    'optimasi_starlink': ('optimasi-starlink', 'luci-app-optimasi-starlink'),
 }
 WANTED = tuple(pkg for pkgs in GROUPS.values() for pkg in pkgs)
 
