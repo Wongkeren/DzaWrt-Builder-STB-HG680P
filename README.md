@@ -20,13 +20,15 @@ Build berjalan sepenuhnya di GitHub Actions. Satu kali klik menghasilkan image f
 - IP LAN bawaan `192.168.1.1`, hostname `Dza-Wrt`, zona waktu Asia/Jakarta
 - Login LuCI pertama: user `root`, password `root`
 - Hasil berupa image `.img.gz` terverifikasi gzip beserta `SHA256SUMS.txt`
+- Terhubung ke **Builder Package OpenWrt**: package DzaWrt terbaru per versi yang sama (dzaparental, panel DzaWrt, JarvisWrt) otomatis tertanam dan terpasang saat boot pertama
 - Rilis terbaru saja: build sukses berikutnya mengganti rilis sebelumnya
 
 ## Cara kerja
 
 1. Rootfs OpenWrt armsr/armv8 diminta dari ASU resmi OpenWrt melalui `scripts/build-hg680p-rootfs.py`, dengan paket dasar DzaWrt termasuk `dnsmasq-full`, `coreutils-base64`, dan `coreutils-timeout`.
-2. Rootfs dipaketkan untuk board HG680P `s905x` dengan kernel ophub pilihan.
-3. Image diverifikasi, dihitung SHA256-nya, lalu diterbitkan ke Release `latest-hg680p`.
+2. Package DzaWrt terbaru diambil otomatis dari Release Builder Package OpenWrt per versi yang sama (`latest-package-<versi>`; `.ipk` untuk 23.05.6/24.10.8, `.apk` untuk 25.12.6), diverifikasi SHA256, ditanam ke rootfs, dan terpasang offline saat boot pertama. Bila Release package belum ada, build tetap lanjut dengan peringatan di log.
+3. Rootfs dipaketkan untuk board HG680P `s905x` dengan kernel ophub pilihan.
+4. Image diverifikasi, dihitung SHA256-nya, lalu diterbitkan ke Release `latest-hg680p`.
 
 ## Cara pakai
 
