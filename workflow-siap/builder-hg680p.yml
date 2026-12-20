@@ -1,0 +1,56 @@
+name: Builder STB HG680P
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Versi OpenWrt
+        type: choice
+        default: '25.12.6'
+        options: ['25.12.6', '24.10.8', '23.05.6']
+      partition_mib:
+        description: Partisi rootfs MiB
+        type: choice
+        default: '1536'
+        options: ['1024', '1536', '2048', '3072', '4096']
+      kernel:
+        description: Kernel ophub
+        type: choice
+        default: '6.12.y'
+        options: ['6.12.y', '6.6.y', '6.1.y']
+permissions:
+  contents: write
+  actions: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rootfs ASU resmi armsr/armv8
+        run: python3 scripts/build-hg680p-rootfs.py --version '${{ inputs.version }}' --out rootfs.tar.gz
+      - name: Paketkan HG680P S905X
+        uses: ophub/amlogic-s9xxx-openwrt@main
+        with:
+          openwrt_path: rootfs.tar.gz
+          openwrt_board: s905x
+          openwrt_kernel: ${{ inputs.kernel }}
+          auto_kernel: 'true'
+          openwrt_size: ${{ inputs.partition_mib }}
+          openwrt_ip: 192.168.1.1
+          builder_name: DzaWrt-Claude-Farid
+      - name: Kumpulkan image dan SHA256
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          find . -path ./dist -prune -o -type f -name '*.img.gz' -print0 |
+            while IFS= read -r -d '' f; do cp -v "$f" dist/; done
+          ls -lh dist
+          test "$(find dist -name '*.img.gz' | wc -l)" -gt 0
+          for f in dist/*.img.gz; do gzip -t "$f"; done
+          cd dist && sha256sum *.img.gz > SHA256SUMS.txt
+          printf 'Image HG680P OpenWrt ${{ inputs.version }}, kernel ${{ inputs.kernel }}, partisi ${{ inputs.partition_mib }} MiB. Uji hardware tetap wajib.\n' > notes.md
+      - uses: actions/upload-artifact@v4
+        with: {name: hg680p-latest, path: dist/*, retention-days: 7}
+      - name: Release terbaru saja
+        env: {GH_TOKEN: '${{ github.token }}'}
+        run: bash scripts/publish-latest.sh latest-hg680p 'HG680P Terbaru' dist/notes.md hg680p- dist/*.img.gz dist/SHA256SUMS.txt
