@@ -6,7 +6,7 @@ dua-duanya, WiFi mati tanpa package WiFi/patch, aplikasi terpilih
 saja yang ditanam (SHA256 terpaku), package vendor di repo hanya
 teks base64 (*.apk.b64, tanpa .apk binary) yang ter-decode menjadi
 .apk dengan SHA256 sama seperti aslinya, pilihan khusus cabang 25
-gagal jelas di 23/24, workflow memuat semua input beserta
+Nikki/OpenClash .ipk 23/24 dan wwand 25 saja, workflow memuat semua input beserta
 bawaannya, dan catatan release (collect-image) memuat pilihan
 terpilih beserta login root/root wajib ganti.
 """
@@ -125,22 +125,23 @@ def main():
         assert pkg in plan['packages_asu'], pkg
     print('PASS aplikasi-terpilih-saja')
 
-    # 5. Cabang 23/24: Nikki/OpenClash/wwand gagal jelas sebelum
-    #    ASU; Tomato .ipk + ModemManager jalan, modemdata dilewati.
-    for args in (('--version', '24.10.8', '--nikki', 'true',
-                  '--manajer-modem', 'modemmanager'),
-                 ('--version', '23.05.6', '--openclash', 'true',
-                  '--manajer-modem', 'modemmanager'),
-                 ('--version', '24.10.8',)):  # wwand bawaan
-        proc = run([sys.executable, str(BUILD), '--dry-run', *args])
-        assert proc.returncode != 0, args
-        assert 'cabang 25' in proc.stderr, proc.stderr
-    plan = dry_plan('--version', '24.10.8', '--tomato', 'true',
+    # 5. Cabang 23/24: Nikki/OpenClash .ipk upstream ikut, wwand
+    #    gagal jelas, modemdata dilewati.
+    plan = dry_plan('--version', '24.10.8', '--nikki', 'true',
+                    '--openclash', 'true', '--tomato', 'true',
                     '--manajer-modem', 'modemmanager')
-    files = [x['file'] for x in plan['tanam_aplikasi']['unduhan']]
-    assert files and all(f.endswith('.ipk') for f in files), files
+    unduhan = plan['tanam_aplikasi']['unduhan']
+    assert unduhan[0]['aplikasi'] == 'nikki-tar'
+    assert all(n.endswith('.ipk') for n, _ in unduhan[0]['anggota'])
+    assert 'luci-app-openclash_0.48.002_all.ipk' in [x['file'] for x in unduhan]
     assert plan['tanam_aplikasi']['modemdata'] is False
-    print('PASS cabang-25-saja')
+    plan = dry_plan('--version', '23.05.6', '--nikki', 'true',
+                    '--manajer-modem', 'modemmanager')
+    assert 'openwrt-23.05' in plan['tanam_aplikasi']['unduhan'][0]['file']
+    proc = run([sys.executable, str(BUILD), '--dry-run',
+                '--version', '24.10.8'])  # wwand bawaan
+    assert proc.returncode != 0 and 'wwand hanya' in proc.stderr
+    print('PASS ipk-23-24-wwand-25-saja')
 
     # 6. Filter package tertanam (unit select_assets + semua mati
     #    tanpa unduh release, tanam lama dibuang).
