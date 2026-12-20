@@ -34,9 +34,10 @@ APP_DEPS = {
                   'unzip', 'kmod-nft-tproxy', 'kmod-inet-diag'),
     'tomato': ('kmod-tun',),
     'adguard': ('adguardhome', 'luci-app-adguardhome'),
+    'optimasi_starlink': ('sqm-scripts', 'kmod-sched-cake'),
 }
 APPS = ('nikki', 'openclash', 'tomato', 'adguard', 'dzaparental',
-        'panel_dzawrt', 'jarviswrt')
+        'panel_dzawrt', 'jarviswrt', 'optimasi_starlink')
 
 
 def bool_arg(value):
@@ -60,6 +61,7 @@ def parse_args(argv=None):
     p.add_argument('--dzaparental', type=bool_arg, default=False)
     p.add_argument('--panel-dzawrt', type=bool_arg, default=True)
     p.add_argument('--jarviswrt', type=bool_arg, default=False)
+    p.add_argument('--optimasi-starlink', type=bool_arg, default=False)
     p.add_argument('--manajer-modem', choices=('wwand', 'modemmanager'),
                    default='wwand')
     p.add_argument('--dry-run', action='store_true',
@@ -108,6 +110,8 @@ def pilih_package(a):
         pilih.append('panel_dzawrt')
     if a.jarviswrt:
         pilih.append('jarviswrt')
+    if a.optimasi_starlink:
+        pilih.append('optimasi_starlink')
     return pilih
 
 
