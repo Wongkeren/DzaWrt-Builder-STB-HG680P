@@ -39,6 +39,35 @@ fi
 ls -lh dist
 for f in dist/*.img.gz; do gzip -t "$f"; done
 (cd dist && sha256sum *.img.gz > SHA256SUMS.txt)
-printf 'Image HG680P OpenWrt %s, kernel %s, partisi %s MiB.\n\nLogin LuCI pertama: http://192.168.1.1 — user `root`, password `root`.\nWAJIB ganti password root segera setelah login pertama, sebelum perangkat dipakai.\n\nUji hardware tetap wajib.\n' \
-    "$version" "$kernel" "$partition_mib" > dist/notes.md
+{
+  echo "## Hasil build"
+  echo
+  echo "- Image firmware STB HG680P (Amlogic S905X), OpenWrt $version, kernel ophub $kernel, partisi rootfs $partition_mib MiB."
+  for f in dist/*.img.gz; do echo "- File: \`$(basename "$f")\` ($(du -h "$f" | cut -f1))"; done
+  echo "- Tanggal build (UTC): $(date -u '+%Y-%m-%d %H:%M')"
+  echo
+  echo "## Update / isi"
+  echo
+  echo "- Rootfs dari ASU resmi OpenWrt (armsr/armv8), dipaketkan untuk board s905x."
+  echo "- Package DzaWrt versi OpenWrt yang sama (dzaparental + LuCI, panel DzaWrt, JarvisWrt) tertanam dan terpasang offline saat boot pertama bila Release package-nya sudah terbit sebelum build ini; switch JarvisWrt tetap OFF."
+  echo "- Release ini menggantikan image sebelumnya pada tag yang sama."
+  echo
+  echo "## Cara pakai"
+  echo
+  echo "1. Uji dulu dari microSD, jangan langsung eMMC."
+  echo "2. Login LuCI pertama: http://192.168.1.1 — user \`root\`, password \`root\`."
+  echo "3. WAJIB ganti password root segera setelah login pertama, sebelum perangkat dipakai."
+  echo
+  echo "## Kelemahan / belum teruji"
+  echo
+  echo "- Build berhasil dan SHA256 cocok bukan bukti boot: boot, WiFi internal, modem, dan tethering belum teruji di STB asli untuk image ini."
+  echo "- Pemasangan package saat boot pertama belum terbukti di hardware; lognya di /root/dzawrt-packages/install.log."
+  echo "- Password bawaan root/root hanya untuk login pertama."
+  echo
+  echo "## SHA256"
+  echo
+  echo '```'
+  cat dist/SHA256SUMS.txt
+  echo '```'
+} > dist/notes.md
 echo "OK: $found image terkumpul di dist/"
