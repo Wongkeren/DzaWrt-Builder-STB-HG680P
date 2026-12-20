@@ -39,16 +39,7 @@ jobs:
           openwrt_ip: 192.168.1.1
           builder_name: DzaWrt
       - name: Kumpulkan image dan SHA256
-        run: |
-          set -euo pipefail
-          mkdir -p dist
-          find . -path ./dist -prune -o -type f -name '*.img.gz' -print0 |
-            while IFS= read -r -d '' f; do cp -v "$f" dist/; done
-          ls -lh dist
-          test "$(find dist -name '*.img.gz' | wc -l)" -gt 0
-          for f in dist/*.img.gz; do gzip -t "$f"; done
-          cd dist && sha256sum *.img.gz > SHA256SUMS.txt
-          printf 'Image HG680P OpenWrt ${{ inputs.version }}, kernel ${{ inputs.kernel }}, partisi ${{ inputs.partition_mib }} MiB. Uji hardware tetap wajib.\n' > notes.md
+        run: bash scripts/collect-image.sh '${{ inputs.version }}' '${{ inputs.kernel }}' '${{ inputs.partition_mib }}'
       - uses: actions/upload-artifact@v4
         with: {name: hg680p-latest, path: dist/*, retention-days: 7}
       - name: Release terbaru saja
