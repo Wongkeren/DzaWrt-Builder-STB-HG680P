@@ -25,7 +25,7 @@ payload = {
     'distro': 'openwrt', 'version': a.version, 'target': 'armsr/armv8',
     'profile': 'generic', 'packages': packages, 'diff_packages': True,
     'defaults': defaults, 'filesystem': 'targz',
-    'client': 'DzaWrt-Claude-Builder/1.0',
+    'client': 'DzaWrt-Builder/1.0',
 }
 req = urllib.request.Request(
     'https://sysupgrade.openwrt.org/api/v1/build',

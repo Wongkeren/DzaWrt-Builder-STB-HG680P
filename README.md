@@ -1,6 +1,6 @@
 # DzaWrt Builder STB HG680P
 
-Repo khusus **Muse × Farid** untuk membangun firmware OpenWrt STB **HG680P (Amlogic S905X)** langsung di GitHub Actions milik Farid (Wongkeren), supaya mesin dan ruang Muse tidak terbebani file build besar.
+Repo **DzaWrt** untuk membangun firmware OpenWrt STB **HG680P (Amlogic S905X)** langsung di GitHub Actions milik Farid (Wongkeren), supaya file build besar tidak membebani mesin lokal.
 
 ## Tujuan
 Satu klik build menghasilkan image `.img.gz` + `SHA256SUMS.txt` siap diuji flash, tanpa build lokal di PC/HP.
