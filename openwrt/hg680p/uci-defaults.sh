@@ -1,0 +1,35 @@
+#!/bin/sh
+uci set system.@system[0].hostname='Dza-Wrt'
+uci set system.@system[0].zonename='Asia/Jakarta'
+uci set system.@system[0].timezone='WIB-7'
+uci -q delete system.ntp.server
+uci add_list system.ntp.server='id.pool.ntp.org'
+uci add_list system.ntp.server='0.openwrt.pool.ntp.org'
+uci commit system
+echo "DzaWrt" > /etc/banner
+sed -i -e '/12d1:15c1/,+5d' /etc/usb-mode.json
+sed -i -e '/413c:81d7/,+5d' /etc/usb-mode.json
+echo -e "root\nroot" | passwd root
+uci set luci.main.mediaurlbase='/luci-static/material'
+uci commit luci
+for DEV in usb0 eth1; do
+  IF="tether_$DEV"
+  uci set network.$IF=interface
+  uci set network.$IF.proto='dhcp'
+  uci set network.$IF.device="$DEV"
+  uci set network.$IF.metric='20'
+done
+uci commit network
+for Z in $(uci show firewall | grep "=zone" | cut -d. -f2 | cut -d= -f1); do
+  if [ "$(uci -q get firewall.$Z.name)" = "wan" ]; then
+    uci add_list firewall.$Z.network='tether_usb0'
+    uci add_list firewall.$Z.network='tether_eth1'
+  fi
+done
+uci commit firewall
+# AP internal langsung aktif habis flash bila radio terdeteksi.
+uci set wireless.radio0.disabled='0' 2>/dev/null || true
+uci set wireless.default_radio0.disabled='0' 2>/dev/null || true
+uci set wireless.default_radio0.ssid='DzaWrt' 2>/dev/null || true
+uci commit wireless 2>/dev/null || true
+exit 0
