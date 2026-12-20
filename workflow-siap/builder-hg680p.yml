@@ -37,7 +37,7 @@ jobs:
           auto_kernel: 'true'
           openwrt_size: ${{ inputs.partition_mib }}
           openwrt_ip: 192.168.1.1
-          builder_name: DzaWrt-Farid
+          builder_name: DzaWrt
       - name: Kumpulkan image dan SHA256
         run: |
           set -euo pipefail
