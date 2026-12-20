@@ -100,8 +100,8 @@ for f in dist/*.img.gz; do gzip -t "$f"; done
   echo
   echo "- Rootfs dari ASU resmi OpenWrt (armsr/armv8), dipaketkan untuk board s905x, hostname Dza-Wrt, zona waktu Asia/Jakarta, dnsmasq-full, tethering USB."
   [ "$wifi_internal" = "true" ] && echo "- Patch wifi-on DzaWrt: AP internal aktif sendiri habis flash dengan SSID DzaWrt, aman bila radio belum terdeteksi (menunggu lewat hotplug, sekali berhasil tidak menyalakan ulang WiFi pilihan pengguna)."
-  [ "$nikki" = "true" ] && echo "- Nikki 1.27.0 + mihomo-meta 1.19.35 tertanam dari feed resmi Nikki, SHA256 terpaku, terpasang offline saat boot pertama."
-  [ "$openclash" = "true" ] && echo "- OpenClash 0.48.002 tertanam, SHA256 terpaku, core mihomo 1.19.35 terpasang di /etc/openclash/core/clash_meta saat boot pertama."
+  if [ "$nikki" = "true" ]; then case "$version" in 23.*) echo "- Nikki 1.25.0 .ipk upstream tertanam (release Nikki terbaru tidak lagi menerbitkan asset 23.05), SHA256 tar dan .ipk terpaku, terpasang offline saat boot pertama.";; 24.*) echo "- Nikki 1.27.0 + mihomo-meta 1.19.35 .ipk upstream tertanam, SHA256 tar dan .ipk terpaku, terpasang offline saat boot pertama.";; *) echo "- Nikki 1.27.0 + mihomo-meta 1.19.35 .apk tertanam dari feed resmi Nikki, SHA256 terpaku, terpasang offline saat boot pertama.";; esac; fi
+  [ "$openclash" = "true" ] && echo "- OpenClash 0.48.002 tertanam format sesuai versi (.ipk upstream 23/24, .apk 25), SHA256 terpaku, core mihomo 1.19.35 terpasang di /etc/openclash/core/clash_meta saat boot pertama."
   [ "$tomato" = "true" ] && echo "- Tomato Tunnel 1.8.2 + add-on xray tertanam, SHA256 terpaku, terpasang offline saat boot pertama; autostart bawaan mati."
   [ "$adguard" = "true" ] && echo "- AdGuard Home dari feed resmi OpenWrt lewat ASU; atur port DNS/web UI-nya agar tidak bentrok dengan dnsmasq-full (53) dan LuCI (80)."
   if [ "$dzaparental" = "true" ] || [ "$panel_dzawrt" = "true" ] || [ "$jarviswrt" = "true" ]; then
@@ -127,7 +127,7 @@ for f in dist/*.img.gz; do gzip -t "$f"; done
   echo
   echo "- Build berhasil dan SHA256 cocok bukan bukti boot: boot, WiFi internal, modem, dan tethering belum teruji di STB asli untuk image ini."
   echo "- Pemasangan aplikasi/package saat boot pertama belum terbukti di hardware; lognya di /root/dzawrt-apps/install.log dan /root/dzawrt-packages/install.log."
-  echo "- Nikki, OpenClash, modemdata, dan wwand hanya cabang 25 (.apk); pada 23.05.6/24.10.8 build dengan Nikki/OpenClash/wwand ditolak sebelum ASU dan modemdata dilewati."
+  echo "- Nikki/OpenClash pada build ini memakai format sesuai versi $version (.ipk upstream 23/24, .apk 25); modemdata dan wwand hanya cabang 25, pada 23/24 modemdata dilewati dan manajer modem ModemManager."
   echo "- Password bawaan root/root hanya untuk login pertama, wajib diganti."
   echo
   echo "## SHA256"
