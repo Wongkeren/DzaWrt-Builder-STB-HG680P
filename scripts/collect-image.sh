@@ -13,7 +13,7 @@ pilihan="${4:-}"
 
 # Nilai pilihan; bawaan sama dengan bawaan workflow.
 wifi_internal=true; nikki=false; openclash=false; tomato=false
-adguard=false; dzaparental=false; panel_dzawrt=true; jarviswrt=false
+adguard=false; panel_dzawrt=true; jarviswrt=false
 manajer_modem=wwand; sumber_kernel=ophub; optimasi_starlink=false
 for kv in $pilihan; do
   case "$kv" in
@@ -22,7 +22,6 @@ for kv in $pilihan; do
     openclash=*) openclash="${kv#*=}" ;;
     tomato=*) tomato="${kv#*=}" ;;
     adguard=*) adguard="${kv#*=}" ;;
-    dzaparental=*) dzaparental="${kv#*=}" ;;
     panel_dzawrt=*) panel_dzawrt="${kv#*=}" ;;
     jarviswrt=*) jarviswrt="${kv#*=}" ;;
     manajer_modem=*) manajer_modem="${kv#*=}" ;;
@@ -36,7 +35,6 @@ aplikasi=""
 [ "$openclash" = "true" ] && aplikasi="$aplikasi OpenClash"
 [ "$tomato" = "true" ] && aplikasi="$aplikasi Tomato"
 [ "$adguard" = "true" ] && aplikasi="$aplikasi AdGuard-Home"
-[ "$dzaparental" = "true" ] && aplikasi="$aplikasi dzaparental"
 [ "$panel_dzawrt" = "true" ] && aplikasi="$aplikasi panel-DzaWrt"
 [ "$jarviswrt" = "true" ] && aplikasi="$aplikasi JarvisWrt"
 [ "$optimasi_starlink" = "true" ] && aplikasi="$aplikasi Optimasi-Starlink"
@@ -146,7 +144,7 @@ done
   echo "- Image firmware STB HG680P (Amlogic S905X), OpenWrt $version, kernel $sumber_kernel $kernel, partisi rootfs $partition_mib MiB."
   for f in dist/*.img.gz; do echo "- File: \`$(basename "$f")\` ($(du -h "$f" | cut -f1))"; done
   echo "- Tanggal build (UTC): $(date -u '+%Y-%m-%d %H:%M')"
-  echo "- Pilihan workflow build ini: sumber_kernel=$sumber_kernel wifi_internal=$wifi_internal nikki=$nikki openclash=$openclash tomato=$tomato adguard=$adguard dzaparental=$dzaparental panel_dzawrt=$panel_dzawrt jarviswrt=$jarviswrt optimasi_starlink=$optimasi_starlink manajer_modem=$manajer_modem"
+  echo "- Pilihan workflow build ini: sumber_kernel=$sumber_kernel wifi_internal=$wifi_internal nikki=$nikki openclash=$openclash tomato=$tomato adguard=$adguard panel_dzawrt=$panel_dzawrt jarviswrt=$jarviswrt optimasi_starlink=$optimasi_starlink manajer_modem=$manajer_modem"
   echo
   echo "## Isi build terpilih"
   echo
@@ -182,10 +180,10 @@ done
   [ "$openclash" = "true" ] && echo "- OpenClash 0.48.002 tertanam format sesuai versi (24 .ipk upstream, 25 .apk), SHA256 terpaku, core mihomo 1.19.35 terpasang di /etc/openclash/core/clash_meta saat boot pertama."
   [ "$tomato" = "true" ] && echo "- Tomato Tunnel 1.8.2 + add-on xray tertanam, SHA256 terpaku, terpasang offline saat boot pertama; autostart bawaan mati."
   [ "$adguard" = "true" ] && echo "- AdGuard Home dari feed resmi OpenWrt lewat ASU; atur port DNS/web UI-nya agar tidak bentrok dengan dnsmasq-full (53) dan LuCI (80)."
-  if [ "$dzaparental" = "true" ] || [ "$panel_dzawrt" = "true" ] || [ "$jarviswrt" = "true" ] || [ "$optimasi_starlink" = "true" ]; then
-    echo "- Package DzaWrt terpilih (dzaparental=$(ya_tidak "$dzaparental"), panel DzaWrt=$(ya_tidak "$panel_dzawrt"), JarvisWrt=$(ya_tidak "$jarviswrt"), Optimasi Starlink=$(ya_tidak "$optimasi_starlink")) diambil dari Release Builder Package OpenWrt versi yang sama, diverifikasi SHA256, tertanam dan terpasang offline saat boot pertama bila Release package-nya sudah terbit sebelum build ini; switch JarvisWrt tetap OFF."
+  if [ "$panel_dzawrt" = "true" ] || [ "$jarviswrt" = "true" ] || [ "$optimasi_starlink" = "true" ]; then
+    echo "- Package DzaWrt terpilih (panel DzaWrt=$(ya_tidak "$panel_dzawrt"), JarvisWrt=$(ya_tidak "$jarviswrt"), Optimasi Starlink=$(ya_tidak "$optimasi_starlink")) diambil dari Release Builder Package OpenWrt versi yang sama, diverifikasi SHA256, tertanam dan terpasang offline saat boot pertama bila Release package-nya sudah terbit sebelum build ini; switch JarvisWrt tetap OFF."
   else
-    echo "- Tidak ada package DzaWrt (dzaparental/panel/JarvisWrt/Optimasi Starlink semua mati): Release package tidak diunduh pada build ini."
+    echo "- Tidak ada package DzaWrt (panel/JarvisWrt/Optimasi Starlink semua mati): Release package tidak diunduh pada build ini."
   fi
   echo "- Release ini menggantikan image sebelumnya pada tag yang sama."
   echo
@@ -205,7 +203,7 @@ done
   echo
   if [ "$kernel" != "6.12.y" ]; then echo "- Kernel $sumber_kernel cabang $kernel belum terbukti boot di HG680P asli (yang terbukti ophub 6.12.y dan Flippy 6.12.y): uji di microSD dulu, jangan langsung eMMC. Bila gagal boot, cabut microSD dan build ulang dengan cabang 6.12.y."; fi
   echo "- Build berhasil dan SHA256 cocok bukan bukti boot: boot, WiFi internal, modem, dan tethering belum teruji di STB asli untuk image ini."
-  echo "- Pemasangan aplikasi/package saat boot pertama: package DzaWrt dipasang satu-satu, diverifikasi, lalu rpcd/uhttpd di-restart agar objek ubus dzaparental terdaftar (perbaikan RPCError Object not found 2026-12-21); gagal pasang dicoba lagi boot berikutnya. Hasil sesudah perbaikan belum teruji hardware; lognya di /root/dzawrt-apps/install.log dan /root/dzawrt-packages/install.log."
+  echo "- Pemasangan aplikasi/package saat boot pertama: package DzaWrt dipasang satu-satu, diverifikasi, lalu rpcd/uhttpd di-restart agar objek ubus package LuCI (mis. Optimasi Starlink) terdaftar (perbaikan RPCError Object not found 2026-12-21); gagal pasang dicoba lagi boot berikutnya. Hasil sesudah perbaikan belum teruji hardware; lognya di /root/dzawrt-apps/install.log dan /root/dzawrt-packages/install.log."
   echo "- Nikki/OpenClash pada build ini memakai format sesuai versi $version (24 .ipk upstream, 25 .apk); modemdata dan wwand hanya cabang 25, pada 24 modemdata dilewati dan manajer modem ModemManager."
   echo "- Password bawaan root/root hanya untuk login pertama, wajib diganti."
   echo

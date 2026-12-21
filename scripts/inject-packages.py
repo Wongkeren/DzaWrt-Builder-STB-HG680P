@@ -10,11 +10,11 @@ rootfs di /root/dzawrt-packages/ beserta skrip first-boot
 /etc/uci-defaults/99-zz-dzawrt-packages yang memasangnya offline
 saat boot pertama (dependensi sudah ikut di packages.txt rootfs).
 
-Pilihan package diatur lewat --pilih dzaparental,panel_dzawrt,
-jarviswrt atau env DZAWRT_PILIH_PACKAGE dengan isi sama
-(dzaparental = dzaparental + luci-app-dzaparental, panel_dzawrt =
-dzawrt, jarviswrt = jarviswrt). Tanpa --pilih/env, ketiganya
-ditanam (perilaku lama). Semua mati (--pilih kosong) berarti
+Pilihan package diatur lewat --pilih panel_dzawrt,jarviswrt,
+optimasi_starlink atau env DZAWRT_PILIH_PACKAGE dengan isi sama
+(panel_dzawrt = dzawrt, jarviswrt = jarviswrt, optimasi_starlink =
+optimasi-starlink + luci-app-optimasi-starlink). Tanpa --pilih/env,
+ketiganya ditanam (perilaku lama). Semua mati (--pilih kosong) berarti
 release tidak diunduh sama sekali dan tanam lama dibuang.
 
 Bila release package belum ada, build STB tetap lanjut dengan
@@ -31,7 +31,6 @@ REPO = os.environ.get('DZAWRT_PACKAGE_REPO',
                       'Wongkeren/DzaWrt-Builder-Package-OpenWrt')
 API = os.environ.get('DZAWRT_PACKAGE_API', 'https://api.github.com')
 GROUPS = {
-    'dzaparental': ('dzaparental', 'luci-app-dzaparental'),
     'panel_dzawrt': ('dzawrt',),
     'jarviswrt': ('jarviswrt',),
     'optimasi_starlink': ('optimasi-starlink', 'luci-app-optimasi-starlink'),
@@ -75,7 +74,7 @@ INSTALL_SCRIPT = '''#!/bin/sh
 # Pasang package DzaWrt tertanam (offline, dependensi sudah di rootfs).
 # Satu-satu per berkas: satu package gagal tidak menggagalkan yang lain.
 # Sesudah pasang: cache LuCI dibersihkan dan rpcd/uhttpd di-restart agar
-# objek ubus (mis. dzaparental/status) terdaftar; tanpa itu LuCI tampil
+# objek ubus (mis. optimasi-starlink) terdaftar; tanpa itu LuCI tampil
 # RPCError "Object not found" (terbukti Flippy 2026-12-21: postinst
 # rpcd restart berjalan saat rpcd belum hidup di boot pertama).
 # Gagal pasang/verifikasi -> exit 1, berkas uci-defaults ini TIDAK
@@ -100,10 +99,10 @@ for f in /root/dzawrt-packages/*.apk /root/dzawrt-packages/*.ipk; do
 done
 [ "$found" = 1 ] || { echo "tidak ada package tertanam"; rc=1; }
 # Verifikasi hasil pasang sesuai berkas yang tertanam.
-for f in /root/dzawrt-packages/luci-app-dzaparental*; do
+for f in /root/dzawrt-packages/luci-app-optimasi-starlink*; do
   [ -f "$f" ] || continue
-  [ -x /usr/libexec/rpcd/dzaparental ] && [ -x /usr/sbin/dzaparental ] || {
-    echo "VERIFIKASI GAGAL: backend dzaparental tidak terpasang"; rc=1; }
+  [ -x /usr/libexec/rpcd/optimasi-starlink ] && [ -x /usr/bin/optimasi-starlink ] || {
+    echo "VERIFIKASI GAGAL: backend optimasi-starlink tidak terpasang"; rc=1; }
 done
 for f in /root/dzawrt-packages/dzawrt-*; do
   [ -f "$f" ] || continue
@@ -148,7 +147,8 @@ def select_assets(release, version, wanted=WANTED):
         if not name.endswith('.' + ext):
             continue
         for pkg in wanted:
-            # luci-app-dzaparental harus menang atas dzaparental.
+            # Cocok dari awal nama file: luci-app-optimasi-starlink
+            # tidak tertukar dengan optimasi-starlink.
             if re.match(rf'{re.escape(pkg)}[-_]', name):
                 if pkg not in picked or name > picked[pkg]['name']:
                     picked[pkg] = asset

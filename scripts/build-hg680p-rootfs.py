@@ -3,7 +3,7 @@
 
 Pilihan build sama dengan workflow dan builder DzaWrt: WiFi
 internal, aplikasi Nikki/OpenClash/Tomato/AdGuard Home,
-dzaparental, panel DzaWrt, JarvisWrt, dan manajer modem
+panel DzaWrt, JarvisWrt, Optimasi Starlink, dan manajer modem
 (wwand atau ModemManager, tidak pernah dua-duanya). modemdata
 selalu ikut pada cabang 25. Pilihan benar-benar dihormati:
 WiFi mati berarti tanpa package WiFi dan tanpa patch wifi-on,
@@ -38,7 +38,7 @@ APP_DEPS = {
     'optimasi_starlink': ('sqm-scripts', 'kmod-sched-cake'),
     'jarviswrt': ('tailscale',),
 }
-APPS = ('nikki', 'openclash', 'tomato', 'adguard', 'dzaparental',
+APPS = ('nikki', 'openclash', 'tomato', 'adguard',
         'panel_dzawrt', 'jarviswrt', 'optimasi_starlink')
 
 
@@ -60,7 +60,6 @@ def parse_args(argv=None):
     p.add_argument('--openclash', type=bool_arg, default=False)
     p.add_argument('--tomato', type=bool_arg, default=False)
     p.add_argument('--adguard', type=bool_arg, default=False)
-    p.add_argument('--dzaparental', type=bool_arg, default=False)
     p.add_argument('--panel-dzawrt', type=bool_arg, default=True)
     p.add_argument('--jarviswrt', type=bool_arg, default=False)
     p.add_argument('--optimasi-starlink', type=bool_arg, default=False)
@@ -109,8 +108,6 @@ def asu_packages(a):
 
 def pilih_package(a):
     pilih = []
-    if a.dzaparental:
-        pilih.append('dzaparental')
     if a.panel_dzawrt:
         pilih.append('panel_dzawrt')
     if a.jarviswrt:

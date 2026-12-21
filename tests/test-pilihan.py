@@ -63,7 +63,7 @@ def main():
     assert plan['wifi_internal'] is True and plan['patch_wifi_on']
     assert plan['aplikasi'] == {
         'nikki': False, 'openclash': False, 'tomato': False,
-        'adguard': False, 'dzaparental': False, 'panel_dzawrt': True,
+        'adguard': False, 'panel_dzawrt': True,
         'jarviswrt': False, 'optimasi_starlink': False}
     assert plan['manajer_modem'] == 'wwand'
     assert plan['package_tertanam'] == ['panel_dzawrt']
@@ -106,7 +106,7 @@ def main():
 
     # 4. Aplikasi terpilih saja + dependensi ASU per aplikasi.
     plan = dry_plan('--nikki', 'true', '--adguard', 'true',
-                    '--dzaparental', 'true', '--jarviswrt', 'true')
+                    '--optimasi-starlink', 'true', '--jarviswrt', 'true')
     files = [x['file'] for x in plan['tanam_aplikasi']['unduhan']]
     assert files == ['luci-app-nikki-1.27.0-r1.apk',
                      'nikki-2026.12.12-r1.apk',
@@ -116,11 +116,12 @@ def main():
     pkgs = plan['packages_asu']
     for pkg in ('ip-full', 'kmod-dummy', 'kmod-nft-socket',
                 'kmod-nft-tproxy', 'kmod-tun', 'yq', 'adguardhome',
-                'luci-app-adguardhome'):
+                'luci-app-adguardhome', 'sqm-scripts',
+                'kmod-sched-cake'):
         assert pkg in pkgs, pkg
     assert 'ruby' not in pkgs  # dependensi OpenClash tidak ikut
-    assert plan['package_tertanam'] == ['dzaparental', 'panel_dzawrt',
-                                        'jarviswrt']
+    assert plan['package_tertanam'] == ['panel_dzawrt', 'jarviswrt',
+                                        'optimasi_starlink']
     plan = dry_plan('--openclash', 'true', '--tomato', 'true')
     apps = [x['aplikasi'] for x in plan['tanam_aplikasi']['unduhan']]
     assert apps == ['openclash', 'openclash-core', 'tomato', 'tomato']
@@ -153,19 +154,21 @@ def main():
     mod = load_module('inject_packages', PACKAGES)
     release = {'assets': [
         {'name': n} for n in (
-            'dzaparental-5.2-r3.apk', 'luci-app-dzaparental-5.2-r3.apk',
+            'optimasi-starlink-1.0-r3.apk',
+            'luci-app-optimasi-starlink-1.0-r3.apk',
             'dzawrt-1.2.9-r1.apk', 'jarviswrt-2.7-r3.apk',
-            'dzaparental-5.2-r3.ipk')]}
+            'optimasi-starlink-1.0-r3.ipk')]}
     picked = mod.select_assets(
-        release, '25.12.6', mod.wanted_for(['dzaparental']))
-    assert sorted(picked) == ['dzaparental', 'luci-app-dzaparental']
+        release, '25.12.6', mod.wanted_for(['optimasi_starlink']))
+    assert sorted(picked) == ['luci-app-optimasi-starlink',
+                              'optimasi-starlink']
     picked = mod.select_assets(
         release, '25.12.6', mod.wanted_for(['panel_dzawrt']))
     assert sorted(picked) == ['dzawrt']
     picked = mod.select_assets(
-        release, '24.10.8', mod.wanted_for(['dzaparental']))
-    assert sorted(picked) == ['dzaparental']
-    assert picked['dzaparental']['name'].endswith('.ipk')
+        release, '24.10.8', mod.wanted_for(['optimasi_starlink']))
+    assert sorted(picked) == ['optimasi-starlink']
+    assert picked['optimasi-starlink']['name'].endswith('.ipk')
     assert mod.wanted_for([]) == ()
     with tempfile.TemporaryDirectory() as td:
         rootfs = fake_rootfs(td, {
@@ -275,8 +278,9 @@ def main():
         'version': "'25.12.6'", 'partition_mib': "'1536'",
         'kernel': "'6.12.y'", 'wifi_internal': 'true',
         'nikki': 'false', 'openclash': 'false', 'tomato': 'false',
-        'adguard': 'false', 'dzaparental': 'false',
+        'adguard': 'false',
         'panel_dzawrt': 'true', 'jarviswrt': 'false',
+        'optimasi_starlink': 'false',
         'manajer_modem': "'wwand'",
     }
     import re
@@ -299,7 +303,7 @@ def main():
         with gz.open(td / 'openwrt/out/hg680p-test.img.gz', 'wb') as f:
             f.write(b'image-tiruan')
         pilihan = ('wifi_internal=false nikki=true openclash=false '
-                   'tomato=true adguard=false dzaparental=true '
+                   'tomato=true adguard=false '
                    'panel_dzawrt=false jarviswrt=true '
                    'optimasi_starlink=true manajer_modem=modemmanager')
         proc = subprocess.run(
@@ -312,7 +316,7 @@ def main():
         for text in ('OpenWrt 25.12.6', 'kernel ophub 6.12.y',
                      'partisi rootfs 2048 MiB', pilihan,
                      'WiFi internal: tidak', 'Nikki', 'Tomato',
-                     'dzaparental', 'JarvisWrt', 'Optimasi-Starlink',
+                     'JarvisWrt', 'Optimasi-Starlink',
                      'Optimasi Starlink=ya', 'ModemManager',
                      'modemdata: ya', '## Update / isi',
                      '## Syarat dan langkah pasang (step by step)',
@@ -361,7 +365,8 @@ def main():
     inj = (ROOT / 'scripts/inject-packages.py').read_text()
     assert '/etc/init.d/rpcd restart' in inj
     assert 'exit $rc' in inj
-    assert '/usr/libexec/rpcd/dzaparental' in inj
+    assert '/usr/libexec/rpcd/optimasi-starlink' in inj
+    assert '/usr/bin/dzawrt' in inj
     print('PASS tinyfm-rpcd-firstboot')
     print('Semua uji sandbox pilihan lulus')
     return 0
