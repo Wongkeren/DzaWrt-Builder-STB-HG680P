@@ -42,10 +42,6 @@ on:
         description: Aplikasi AdGuard Home
         type: boolean
         default: false
-      dzaparental:
-        description: dzaparental (kontrol orang tua)
-        type: boolean
-        default: false
       panel_dzawrt:
         description: Panel DzaWrt
         type: boolean
@@ -81,7 +77,6 @@ jobs:
           --openclash '${{ inputs.openclash }}'
           --tomato '${{ inputs.tomato }}'
           --adguard '${{ inputs.adguard }}'
-          --dzaparental '${{ inputs.dzaparental }}'
           --panel-dzawrt '${{ inputs.panel_dzawrt }}'
           --jarviswrt '${{ inputs.jarviswrt }}'
           --optimasi-starlink '${{ inputs.optimasi_starlink }}'
@@ -107,7 +102,6 @@ jobs:
             openclash=${{ inputs.openclash }}
             tomato=${{ inputs.tomato }}
             adguard=${{ inputs.adguard }}
-            dzaparental=${{ inputs.dzaparental }}
             panel_dzawrt=${{ inputs.panel_dzawrt }}
             jarviswrt=${{ inputs.jarviswrt }} optimasi_starlink=${{ inputs.optimasi_starlink }}
             manajer_modem=${{ inputs.manajer_modem }}
