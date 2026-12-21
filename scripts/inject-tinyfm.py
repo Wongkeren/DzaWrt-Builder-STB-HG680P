@@ -27,6 +27,16 @@ REQUIRED = (
 )
 PHP_INI = (('memory_limit', '16M'), ('post_max_size', '5G'),
            ('upload_max_filesize', '2G'), ('max_file_uploads', '200'))
+# Berkas yang wajib executable di rootfs. Mode TIDAK boleh bergantung
+# mode berkas sumber: push snapshot GitHub tidak membawa file mode,
+# checkout Actions memberi 644 untuk semua berkas (terbukti build
+# NanoPi 2026-12-21: Gerbang TinyFM gagal init.d tidak executable).
+EXECUTABLE = (
+    'etc/init.d/tinyfilemanager',
+    'etc/uci-defaults/99_luci-app-tinyfilemanager',
+    'usr/libexec/tinyfilemanager-config-save',
+    'usr/libexec/tinyfilemanager-update',
+)
 
 
 def collect():
@@ -52,7 +62,7 @@ def collect():
                     continue
                 files[rel] = (data, 0o644)
             else:
-                mode = 0o755 if path.stat().st_mode & 0o111 else 0o644
+                mode = 0o755 if rel in EXECUTABLE else 0o644
                 files[rel] = (path.read_bytes(), mode)
     missing = [n for n in REQUIRED if n not in files]
     if missing:
@@ -106,8 +116,9 @@ def gate(rootfs_path):
         for name in REQUIRED:
             if name not in members:
                 sys.exit(f'Gerbang TinyFM gagal: {name} tidak di rootfs')
-        if not members['etc/init.d/tinyfilemanager'].mode & 0o111:
-            sys.exit('Gerbang TinyFM gagal: init.d tidak executable')
+        for name in EXECUTABLE:
+            if name not in members or not members[name].mode & 0o111:
+                sys.exit(f'Gerbang TinyFM gagal: {name} tidak executable')
         link = members.get('www/tinyfilemanager/rootfs')
         if link is None or link.linkname != '/':
             sys.exit('Gerbang TinyFM gagal: symlink rootfs salah')

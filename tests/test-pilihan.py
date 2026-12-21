@@ -343,6 +343,20 @@ def main():
     tiny = (ROOT / 'scripts/inject-tinyfm.py').read_text()
     assert 'luci-app-tinyfilemanager.json' in tiny
     assert 'www/tinyfilemanager/index.php' in tiny
+    # Mode executable dipaksa 755, tidak bergantung mode sumber
+    # (checkout Actions memberi 644; gerbang NanoPi gagal karenanya).
+    assert 'EXECUTABLE' in tiny and '0o755 if rel in EXECUTABLE' in tiny
+    with tempfile.TemporaryDirectory() as td:
+        rootfs = fake_rootfs(td)
+        proc = run([sys.executable,
+                    str(ROOT / 'scripts/inject-tinyfm.py'), str(rootfs)])
+        assert proc.returncode == 0, proc.stderr
+        members = tar_names(rootfs)
+        for name in ('etc/init.d/tinyfilemanager',
+                     'etc/uci-defaults/99_luci-app-tinyfilemanager',
+                     'usr/libexec/tinyfilemanager-config-save',
+                     'usr/libexec/tinyfilemanager-update'):
+            assert members[name].mode == 0o755, (name, oct(members[name].mode))
     # First-boot package: restart rpcd + exit gagal agar dicoba lagi.
     inj = (ROOT / 'scripts/inject-packages.py').read_text()
     assert '/etc/init.d/rpcd restart' in inj
