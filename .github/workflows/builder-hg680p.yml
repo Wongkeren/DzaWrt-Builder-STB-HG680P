@@ -83,7 +83,7 @@ jobs:
           --adguard '${{ inputs.adguard }}'
           --dzaparental '${{ inputs.dzaparental }}'
           --panel-dzawrt '${{ inputs.panel_dzawrt }}'
-          --jarviswrt '${{ inputs.jarviswrt }}' \
+          --jarviswrt '${{ inputs.jarviswrt }}'
           --optimasi-starlink '${{ inputs.optimasi_starlink }}'
           --manajer-modem '${{ inputs.manajer_modem }}'
       - name: Cek kernel upstream (SHA256 tercatat)
