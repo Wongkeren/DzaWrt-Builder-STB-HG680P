@@ -6,7 +6,7 @@ Rootfs saja bukan image flash. Image final tetap perlu uji boot/WiFi/modem di pe
 
 Pilihan workflow (versi/partisi/kernel/WiFi internal/aplikasi
 Nikki/OpenClash/Tomato/AdGuard Home/panel
-DzaWrt/JarvisWrt/Optimasi Starlink/Control Manager/manajer modem
+DzaWrt/JarvisWrt/Optimasi Starlink/manajer modem
 wwand-atau-ModemManager, modemdata
 selalu ikut cabang 25) dihormati `scripts/build-hg680p-rootfs.py`;
 lihat README utama untuk tabel pilihan, syarat, dan langkah pasang.
