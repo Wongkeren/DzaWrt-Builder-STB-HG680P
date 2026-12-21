@@ -67,15 +67,40 @@ def main():
     assert "kernel_flippy" in n and "SHA256" in n
     assert "belum terbukti boot di HG680P asli" in n
     assert "microSD" in n
+    # Uraian Flippy: karakter, beda dengan ophub, versi persis,
+    # status boot belum terbukti, rencana kernel berbeda.
+    assert "## Kernel build ini: Flippy cabang 6.12.y" in n
+    assert "Karakter Flippy:" in n and "Beda dengan ophub:" in n
+    assert "Versi kernel persis pada image: 6.12.123" in n
+    assert "Status boot: BELUM TERBUKTI" in n
+    assert "Rencana kernel berbeda:" in n
 
     n = notes("sumber_kernel=ophub wifi_internal=true")
     assert "kernel ophub 6.12.y" in n and "kernel_stable" in n
-    assert "belum terbukti boot di HG680P asli" not in n
+    # Build ophub 6.12.y sendiri terbukti; frasa belum-terbukti hanya
+    # boleh muncul untuk Flippy pada uraian perbandingan.
+    assert "Kernel ophub cabang 6.12.y belum terbukti" not in n
+    assert "Status boot: BELUM TERBUKTI" not in n
+    # Uraian ophub sama lengkapnya: karakter, beda dengan Flippy,
+    # versi persis, status boot terbukti, rencana kernel berbeda.
+    assert "## Kernel build ini: ophub cabang 6.12.y" in n
+    assert "Karakter ophub:" in n and "Beda dengan Flippy:" in n
+    assert "Versi kernel persis pada image: 6.12.123" in n
+    assert "Status boot: TERBUKTI boot di HG680P asli" in n
+    assert "Rencana kernel berbeda:" in n
 
     # Cabang baru 6.18 ophub: notes jujur belum terbukti boot, microSD dulu.
     n = notes("sumber_kernel=ophub wifi_internal=true", kernel="6.18.y")
     assert "kernel ophub 6.18.y" in n
     assert "belum terbukti boot di HG680P asli" in n and "microSD" in n
+    assert "## Kernel build ini: ophub cabang 6.18.y" in n
+    assert "cabang paling baru" in n
+    assert "Status boot: BELUM TERBUKTI" in n
+
+    # Cabang lama Flippy: karakter legacy ikut terurai.
+    n = notes("sumber_kernel=flippy wifi_internal=true", kernel="5.4.y")
+    assert "## Kernel build ini: Flippy cabang 5.4.y" in n
+    assert "legacy" in n and "Status boot: BELUM TERBUKTI" in n
 
     # Tanpa pilihan sumber_kernel: bawaan ophub, perilaku lama utuh.
     n = notes("wifi_internal=true")

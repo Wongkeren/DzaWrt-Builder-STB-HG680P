@@ -14,7 +14,7 @@ pilihan="${4:-}"
 # Nilai pilihan; bawaan sama dengan bawaan workflow.
 wifi_internal=true; nikki=false; openclash=false; tomato=false
 adguard=false; dzaparental=false; panel_dzawrt=true; jarviswrt=false
-manajer_modem=wwand; sumber_kernel=ophub
+manajer_modem=wwand; sumber_kernel=ophub; optimasi_starlink=false
 for kv in $pilihan; do
   case "$kv" in
     wifi_internal=*) wifi_internal="${kv#*=}" ;;
@@ -27,6 +27,7 @@ for kv in $pilihan; do
     jarviswrt=*) jarviswrt="${kv#*=}" ;;
     manajer_modem=*) manajer_modem="${kv#*=}" ;;
     sumber_kernel=*) sumber_kernel="${kv#*=}" ;;
+    optimasi_starlink=*) optimasi_starlink="${kv#*=}" ;;
   esac
 done
 ya_tidak() { [ "$1" = "true" ] && echo "ya" || echo "tidak"; }
@@ -38,6 +39,7 @@ aplikasi=""
 [ "$dzaparental" = "true" ] && aplikasi="$aplikasi dzaparental"
 [ "$panel_dzawrt" = "true" ] && aplikasi="$aplikasi panel-DzaWrt"
 [ "$jarviswrt" = "true" ] && aplikasi="$aplikasi JarvisWrt"
+[ "$optimasi_starlink" = "true" ] && aplikasi="$aplikasi Optimasi-Starlink"
 [ -n "$aplikasi" ] || aplikasi=" (tidak ada)"
 case "$version" in
   25.*) modemdata="ya (selalu ikut, .apk cabang 25)" ;;
@@ -47,6 +49,34 @@ if [ "$manajer_modem" = "wwand" ]; then
   manajer_teks="wwand (tertanam, terpasang offline saat boot pertama)"
 else
   manajer_teks="ModemManager (package resmi ASU)"
+fi
+
+
+# Karakter kernel: uraian jujur untuk catatan Release, sama-sama
+# diuraikan baik build ophub maupun Flippy, agar rencana build
+# kernel berbeda bisa dibandingkan dari catatan hasil build.
+if [ "$sumber_kernel" = "flippy" ]; then
+  kernel_nama="Flippy"
+  kernel_tag="kernel_flippy"
+  kernel_karakter="seri kernel Flippy, yaitu rangkaian patch dan konfigurasi kernel yang berbeda dari seri stable ophub (berasal dari ekosistem kernel TV box Amlogic), dikemas upstream pada Release ophub/kernel tag kernel_flippy. Karena patch dan konfigurasinya beda, dukungan driver/perangkat dan perilaku boot-nya bisa berbeda dari ophub walaupun cabang versinya sama; tidak ada klaim lebih cepat atau lebih stabil sebelum terbukti di perangkat asli."
+  kernel_beda="Beda dengan ophub: ophub adalah seri stable bawaan builder ini dan jalur yang selama ini dipakai DzaWrt di HG680P; Flippy adalah jalur alternatif berdampingan untuk dicoba/dibandingkan, bukan pengganti bawaan."
+else
+  kernel_nama="ophub"
+  kernel_tag="kernel_stable"
+  kernel_karakter="seri kernel stable ophub, yaitu rangkaian patch dan konfigurasi kernel ophub untuk TV box Amlogic (board s905x), dikemas upstream pada Release ophub/kernel tag kernel_stable. Ini sumber bawaan builder dan jalur yang selama ini dipakai DzaWrt di HG680P."
+  kernel_beda="Beda dengan Flippy: Flippy adalah seri kernel alternatif dengan rangkaian patch dan konfigurasi yang berbeda dari ophub stable, jadi dukungan driver/perangkat dan perilaku boot-nya bisa berbeda walaupun cabang versinya sama; Flippy belum terbukti boot di HG680P asli."
+fi
+case "$kernel" in
+  6.18.y) cabang_karakter="cabang paling baru yang tersedia di kedua sumber; fitur dan driver paling mutakhir, tetapi paling sedikit teruji di HG680P" ;;
+  6.12.y) cabang_karakter="cabang bawaan builder; pada sumber ophub cabang inilah yang terbukti boot di HG680P asli" ;;
+  6.6.y|6.1.y) cabang_karakter="cabang LTS yang lebih lama dari bawaan; lebih matang di umurnya, tetapi fitur dan driver lebih tua dari 6.12.y" ;;
+  5.15.y|5.10.y|5.4.y) cabang_karakter="cabang lama/legacy; hanya untuk kebutuhan kompatibilitas khusus, fitur dan driver jauh lebih tua dari bawaan" ;;
+  *) cabang_karakter="cabang di luar daftar bawaan builder" ;;
+esac
+if [ "$sumber_kernel" = "ophub" ] && [ "$kernel" = "6.12.y" ]; then
+  boot_status="TERBUKTI boot di HG680P asli (ophub 6.12.y adalah kombinasi bawaan yang sudah dipakai dan terbukti menyala sampai LuCI). Image hasil build ini sendiri tetap wajib diuji microSD dulu sebelum eMMC, karena isi pilihannya bisa berbeda."
+else
+  boot_status="BELUM TERBUKTI boot di HG680P asli (yang terbukti baru ophub 6.12.y). Uji image ini di microSD dulu, jangan langsung eMMC; bila gagal boot, cabut microSD dan build ulang dengan ophub 6.12.y."
 fi
 
 mkdir -p dist
@@ -80,13 +110,21 @@ fi
 ls -lh dist
 for f in dist/*.img.gz; do gzip -t "$f"; done
 (cd dist && sha256sum *.img.gz > SHA256SUMS.txt)
+# Versi kernel persis dari nama file image (mis. ..._k6.12.123_...),
+# bila polanya tidak ketemu cukup sebut cabangnya.
+kernel_versi=""
+for f in dist/*.img.gz; do
+  v="$(basename "$f" | sed -n 's/.*_k\([0-9][0-9.]*[0-9]\).*/\1/p')"
+  [ -n "$v" ] && kernel_versi="$v"
+done
+[ -n "$kernel_versi" ] || kernel_versi="$kernel (versi persis lihat nama file image dan log Cek kernel upstream)"
 {
   echo "## Hasil build"
   echo
   echo "- Image firmware STB HG680P (Amlogic S905X), OpenWrt $version, kernel $sumber_kernel $kernel, partisi rootfs $partition_mib MiB."
   for f in dist/*.img.gz; do echo "- File: \`$(basename "$f")\` ($(du -h "$f" | cut -f1))"; done
   echo "- Tanggal build (UTC): $(date -u '+%Y-%m-%d %H:%M')"
-  echo "- Pilihan workflow build ini: sumber_kernel=$sumber_kernel wifi_internal=$wifi_internal nikki=$nikki openclash=$openclash tomato=$tomato adguard=$adguard dzaparental=$dzaparental panel_dzawrt=$panel_dzawrt jarviswrt=$jarviswrt manajer_modem=$manajer_modem"
+  echo "- Pilihan workflow build ini: sumber_kernel=$sumber_kernel wifi_internal=$wifi_internal nikki=$nikki openclash=$openclash tomato=$tomato adguard=$adguard dzaparental=$dzaparental panel_dzawrt=$panel_dzawrt jarviswrt=$jarviswrt optimasi_starlink=$optimasi_starlink manajer_modem=$manajer_modem"
   echo
   echo "## Isi build terpilih"
   echo
@@ -96,6 +134,16 @@ for f in dist/*.img.gz; do gzip -t "$f"; done
   echo "- Manajer modem: $manajer_teks. Hanya satu manajer modem, tidak pernah dua-duanya."
   echo "- modemdata: $modemdata."
   echo "- Login pertama LuCI http://192.168.1.1 user \`root\` password \`root\` — wajib langsung ganti password root."
+  echo
+  echo
+  echo "## Kernel build ini: $kernel_nama cabang $kernel"
+  echo
+  echo "- Sumber kernel terpilih: $kernel_nama (Release ophub/kernel, tag $kernel_tag). Cabang terpilih: $kernel. Versi kernel persis pada image: $kernel_versi. Nama file dan SHA256 kernel upstream tercatat di log build langkah Cek kernel upstream."
+  echo "- Karakter $kernel_nama: $kernel_karakter"
+  echo "- $kernel_beda"
+  echo "- Karakter cabang $kernel: $cabang_karakter."
+  echo "- Status boot: $boot_status"
+  echo "- Rencana kernel berbeda: build ulang dengan sumber/cabang kernel lain menghasilkan image terpisah dengan rootfs dan pilihan aplikasi yang sama persis, jadi perbandingannya murni kernel. Catatan Release build berikutnya akan menguraikan kernel barunya dengan cara yang sama. Perhatian: Release tag latest-hg680p selalu diganti build sukses berikutnya, jadi unduh dan simpan image ini dulu bila ingin menyimpan dua kernel untuk dibandingkan."
   echo
   echo "## Update / isi"
   echo
@@ -110,10 +158,10 @@ for f in dist/*.img.gz; do gzip -t "$f"; done
   [ "$openclash" = "true" ] && echo "- OpenClash 0.48.002 tertanam format sesuai versi (24 .ipk upstream, 25 .apk), SHA256 terpaku, core mihomo 1.19.35 terpasang di /etc/openclash/core/clash_meta saat boot pertama."
   [ "$tomato" = "true" ] && echo "- Tomato Tunnel 1.8.2 + add-on xray tertanam, SHA256 terpaku, terpasang offline saat boot pertama; autostart bawaan mati."
   [ "$adguard" = "true" ] && echo "- AdGuard Home dari feed resmi OpenWrt lewat ASU; atur port DNS/web UI-nya agar tidak bentrok dengan dnsmasq-full (53) dan LuCI (80)."
-  if [ "$dzaparental" = "true" ] || [ "$panel_dzawrt" = "true" ] || [ "$jarviswrt" = "true" ]; then
-    echo "- Package DzaWrt terpilih (dzaparental=$(ya_tidak "$dzaparental"), panel DzaWrt=$(ya_tidak "$panel_dzawrt"), JarvisWrt=$(ya_tidak "$jarviswrt")) diambil dari Release Builder Package OpenWrt versi yang sama, diverifikasi SHA256, tertanam dan terpasang offline saat boot pertama bila Release package-nya sudah terbit sebelum build ini; switch JarvisWrt tetap OFF."
+  if [ "$dzaparental" = "true" ] || [ "$panel_dzawrt" = "true" ] || [ "$jarviswrt" = "true" ] || [ "$optimasi_starlink" = "true" ]; then
+    echo "- Package DzaWrt terpilih (dzaparental=$(ya_tidak "$dzaparental"), panel DzaWrt=$(ya_tidak "$panel_dzawrt"), JarvisWrt=$(ya_tidak "$jarviswrt"), Optimasi Starlink=$(ya_tidak "$optimasi_starlink")) diambil dari Release Builder Package OpenWrt versi yang sama, diverifikasi SHA256, tertanam dan terpasang offline saat boot pertama bila Release package-nya sudah terbit sebelum build ini; switch JarvisWrt tetap OFF."
   else
-    echo "- Tidak ada package DzaWrt (dzaparental/panel/JarvisWrt semua mati): Release package tidak diunduh pada build ini."
+    echo "- Tidak ada package DzaWrt (dzaparental/panel/JarvisWrt/Optimasi Starlink semua mati): Release package tidak diunduh pada build ini."
   fi
   echo "- Release ini menggantikan image sebelumnya pada tag yang sama."
   echo
