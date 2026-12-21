@@ -46,14 +46,14 @@ Build berjalan sepenuhnya di GitHub Actions. Satu kali klik menghasilkan image f
 3. Package DzaWrt terpilih (dzaparental, panel DzaWrt, JarvisWrt, Optimasi Starlink) diambil dari Release Builder Package OpenWrt per versi yang sama (`latest-package-<versi>`; `.ipk` untuk 24.10.8, `.apk` untuk 25.12.6), diverifikasi SHA256, ditanam ke rootfs, dan terpasang offline saat boot pertama. Bila Release package belum ada, build tetap lanjut dengan peringatan di log.
 4. Aplikasi terpilih (Nikki, OpenClash + core mihomo ke `/etc/openclash/core/clash_meta`, Tomato + xray) diunduh dari upstream dengan SHA256 terpaku, ditanam ke `/root/dzawrt-apps/`, dan terpasang offline saat boot pertama. AdGuard Home masuk lewat ASU. modemdata selalu ikut pada cabang 25; wwand tertanam bila manajer modem `wwand`. Keduanya berasal dari package vendor base64 (`*.apk.b64` di repo) yang di-decode menjadi .apk dan diverifikasi SHA256-nya saat build sebelum ditanam.
 5. Sebelum packaging, `scripts/cek-kernel.py` memastikan asset kernel sumber+cabang terpilih ada di Release ophub/kernel (tag `kernel_stable` untuk ophub, `kernel_flippy` untuk Flippy) dan mencatat nama file + SHA256 upstream ke log build; build gagal jelas bila asset tidak ada. Rootfs lalu dipaketkan untuk board HG680P `s905x` dengan kernel pilihan itu.
-6. Image diverifikasi, dihitung SHA256-nya, lalu diterbitkan ke Release `latest-hg680p` dengan catatan isi build terpilih, update, kelemahan/belum teruji, serta syarat dan langkah pasang.
+6. Image diverifikasi, dihitung SHA256-nya, lalu diterbitkan ke Release terpisah per kernel `latest-hg680p-<sumber>-<cabang>` (mis. `latest-hg680p-ophub-6.12`, `latest-hg680p-flippy-6.12`); build kernel lain tidak menghapus Release kernel ini, hanya build sukses sumber+cabang yang sama yang mengganti isinya, dengan catatan isi build terpilih, update, kelemahan/belum teruji, serta syarat dan langkah pasang.
 
 ## Cara pakai
 
 1. Buka tab **Actions** → **Builder STB HG680P** → **Run workflow**.
 2. Pilih versi OpenWrt, ukuran partisi, sumber kernel (ophub/Flippy), cabang kernel, WiFi internal, aplikasi (Nikki/OpenClash/Tomato/AdGuard Home/dzaparental/panel DzaWrt/JarvisWrt/Optimasi Starlink), dan manajer modem sesuai tabel pilihan di atas.
 3. Tunggu build selesai (tanda hijau).
-4. Unduh image dari **Releases** (`latest-hg680p`), verifikasi SHA256, lalu flash sesuai prosedur perangkat Anda.
+4. Unduh image dari **Releases** sesuai kernel (`latest-hg680p-ophub-6.12`, `latest-hg680p-flippy-6.12`, dst.), verifikasi SHA256, lalu flash sesuai prosedur perangkat Anda.
 5. Buka LuCI di `http://192.168.1.1`, login dengan user `root` dan password `root`, lalu **wajib langsung ganti password root** sebelum perangkat dipakai.
 
 ## Syarat dan langkah flash (pemula, step by step)
