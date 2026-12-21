@@ -305,7 +305,8 @@ def main():
         proc = subprocess.run(
             ['bash', str(ROOT / 'scripts/collect-image.sh'),
              '25.12.6', '6.12.y', '2048', pilihan],
-            cwd=td, capture_output=True, text=True)
+            cwd=td, capture_output=True, text=True,
+            env={**os.environ, 'DZA_SKIP_VERIFY_BOOT': '1'})
         assert proc.returncode == 0, proc.stderr
         notes = (td / 'dist/notes.md').read_text()
         for text in ('OpenWrt 25.12.6', 'kernel ophub 6.12.y',

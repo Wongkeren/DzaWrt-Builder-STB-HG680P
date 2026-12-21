@@ -76,7 +76,7 @@ esac
 if [ "$sumber_kernel" = "ophub" ] && [ "$kernel" = "6.12.y" ]; then
   boot_status="TERBUKTI boot di HG680P asli (ophub 6.12.y adalah kombinasi bawaan yang sudah dipakai dan terbukti menyala sampai LuCI). Image hasil build ini sendiri tetap wajib diuji microSD dulu sebelum eMMC, karena isi pilihannya bisa berbeda."
 else
-  boot_status="BELUM TERBUKTI boot di HG680P asli (yang terbukti baru ophub 6.12.y). Uji image ini di microSD dulu, jangan langsung eMMC; bila gagal boot, cabut microSD dan build ulang dengan ophub 6.12.y."
+  boot_status="BELUM TERBUKTI boot di HG680P asli (yang terbukti baru ophub 6.12.y). Catatan jujur: image Flippy 6.12.123 pernah dilaporkan tidak boot dari microSD pada 2026-12-21; audit file boot/DTB/config kernel tidak menemukan cacat packaging (DTB p212 identik dengan ophub), penyebab pastinya belum terbukti. Uji image ini di microSD dulu, jangan langsung eMMC; bila gagal boot, cabut microSD dan build ulang dengan ophub 6.12.y."
 fi
 
 mkdir -p dist
@@ -121,6 +121,16 @@ for f in dist/*.img.gz; do
 done
 ls -lh dist
 for f in dist/*.img.gz; do gzip -t "$f"; done
+# Gerbang verifikasi boot: partisi boot FAT32 wajib berisi zImage,
+# uInitrd, DTB p212, uEnv/extlinux menunjuk p212 + root=UUID.
+# Gagal di sini = build berhenti, Release tidak terbit.
+for f in dist/*.img.gz; do
+  [ "${DZA_SKIP_VERIFY_BOOT:-}" = "1" ] && break
+  tmp_img="$(mktemp --suffix=.img)"
+  gzip -dc "$f" > "$tmp_img"
+  python3 "$(dirname "$0")/verify-boot.py" "$tmp_img"
+  rm -f "$tmp_img"
+done
 (cd dist && sha256sum *.img.gz > SHA256SUMS.txt)
 # Versi kernel persis dari nama file image (mis. ..._k6.12.123_...),
 # bila polanya tidak ketemu cukup sebut cabangnya.
