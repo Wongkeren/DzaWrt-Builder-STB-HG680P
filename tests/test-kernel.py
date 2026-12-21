@@ -23,7 +23,8 @@ def notes(pilihan, kernel="6.12.y"):
         img = pathlib.Path(td) / "openwrt_amlogic_s905x_k6.12.123.img.gz"
         with gzip.open(img, "wb") as f:
             f.write(b"DzaWrt")
-        env = {**os.environ, "PACKAGED_OUTPUTPATH": td}
+        env = {**os.environ, "PACKAGED_OUTPUTPATH": td,
+               "DZA_SKIP_VERIFY_BOOT": "1"}
         proc = subprocess.run(
             ["bash", str(ROOT / "scripts/collect-image.sh"),
              "25.12.6", kernel, "1536", pilihan],
