@@ -64,7 +64,7 @@ else
   kernel_nama="ophub"
   kernel_tag="kernel_stable"
   kernel_karakter="seri kernel stable ophub, yaitu rangkaian patch dan konfigurasi kernel ophub untuk TV box Amlogic (board s905x), dikemas upstream pada Release ophub/kernel tag kernel_stable. Ini sumber bawaan builder dan jalur yang selama ini dipakai DzaWrt di HG680P."
-  kernel_beda="Beda dengan Flippy: Flippy adalah seri kernel alternatif dengan rangkaian patch dan konfigurasi yang berbeda dari ophub stable, jadi dukungan driver/perangkat dan perilaku boot-nya bisa berbeda walaupun cabang versinya sama; Flippy belum terbukti boot di HG680P asli."
+  kernel_beda="Beda dengan Flippy: Flippy adalah seri kernel alternatif dengan rangkaian patch dan konfigurasi yang berbeda dari ophub stable, jadi dukungan driver/perangkat dan perilaku boot-nya bisa berbeda walaupun cabang versinya sama; Flippy 6.12.y terbukti boot di HG680P asli 2026-12-21."
 fi
 case "$kernel" in
   6.18.y) cabang_karakter="cabang paling baru yang tersedia di kedua sumber; fitur dan driver paling mutakhir, tetapi paling sedikit teruji di HG680P" ;;
@@ -73,10 +73,10 @@ case "$kernel" in
   5.15.y|5.10.y|5.4.y) cabang_karakter="cabang lama/legacy; hanya untuk kebutuhan kompatibilitas khusus, fitur dan driver jauh lebih tua dari bawaan" ;;
   *) cabang_karakter="cabang di luar daftar bawaan builder" ;;
 esac
-if [ "$sumber_kernel" = "ophub" ] && [ "$kernel" = "6.12.y" ]; then
-  boot_status="TERBUKTI boot di HG680P asli (ophub 6.12.y adalah kombinasi bawaan yang sudah dipakai dan terbukti menyala sampai LuCI). Image hasil build ini sendiri tetap wajib diuji microSD dulu sebelum eMMC, karena isi pilihannya bisa berbeda."
+if [ "$kernel" = "6.12.y" ]; then
+  boot_status="TERBUKTI boot di HG680P asli: ophub 6.12.y kombinasi bawaan terbukti menyala sampai LuCI, dan Flippy 6.12.123 terbukti boot dari microSD sampai LuCI pada 2026-12-21 (boot pertama perlu ditunggu beberapa menit). Image hasil build ini sendiri tetap wajib diuji microSD dulu sebelum eMMC, karena isi pilihannya bisa berbeda."
 else
-  boot_status="BELUM TERBUKTI boot di HG680P asli (yang terbukti baru ophub 6.12.y). Catatan jujur: image Flippy 6.12.123 pernah dilaporkan tidak boot dari microSD pada 2026-12-21; audit file boot/DTB/config kernel tidak menemukan cacat packaging (DTB p212 identik dengan ophub), penyebab pastinya belum terbukti. Uji image ini di microSD dulu, jangan langsung eMMC; bila gagal boot, cabut microSD dan build ulang dengan ophub 6.12.y."
+  boot_status="BELUM TERBUKTI boot di HG680P asli (yang terbukti ophub 6.12.y dan Flippy 6.12.y, Flippy terbukti 2026-12-21). Uji image ini di microSD dulu, jangan langsung eMMC; bila gagal boot, cabut microSD dan build ulang dengan cabang 6.12.y."
 fi
 
 mkdir -p dist
@@ -176,7 +176,8 @@ done
     echo "- Kernel ophub stable (Release ophub/kernel tag kernel_stable) cabang $kernel; nama file dan SHA256 kernel upstream tercatat di log build langkah Cek kernel upstream."
   fi
   echo "- Rootfs dari ASU resmi OpenWrt (armsr/armv8), dipaketkan untuk board s905x, hostname Dza-Wrt, zona waktu Asia/Jakarta, dnsmasq-full, tethering USB."
-  [ "$wifi_internal" = "true" ] && echo "- Patch wifi-on DzaWrt: AP internal aktif sendiri habis flash dengan SSID DzaWrt, aman bila radio belum terdeteksi (menunggu lewat hotplug, sekali berhasil tidak menyalakan ulang WiFi pilihan pengguna)."
+  [ "$wifi_internal" = "true" ] && echo "- Patch wifi-on DzaWrt: AP internal aktif sendiri habis flash dengan SSID DzaWrt, aman bila radio belum terdeteksi (menunggu lewat hotplug, sekali berhasil tidak menyalakan ulang WiFi pilihan pengguna). Autoload driver etc/modules.d (rfkill/cfg80211/mac80211/rtl8xxxu) tertanam: kernel ophub/Flippy sama-sama membawa rtl8xxxu.ko untuk RTL8188FU pantat putih, tetapi tanpa entri modules.d phy tidak muncul dan menu Wireless LuCI hilang (terbukti Flippy 2026-12-21, sudah diperbaiki; hasil sesudah perbaikan belum teruji hardware). Varian pantat hitam RTL8189ES/FS belum didukung: modul 8189fs/8189es tidak ada di tarball kernel ophub/Flippy."
+  echo "- Tiny File Manager tertanam (menu NAS > Tiny File Manager, dependensi php8 dari rootfs). Login bawaan admin/admin dan user/12345 (user read-only) wajib langsung diganti."
   if [ "$nikki" = "true" ]; then case "$version" in 24.*) echo "- Nikki 1.27.0 + mihomo-meta 1.19.35 .ipk upstream tertanam, SHA256 tar dan .ipk terpaku, terpasang offline saat boot pertama.";; *) echo "- Nikki 1.27.0 + mihomo-meta 1.19.35 .apk tertanam dari feed resmi Nikki, SHA256 terpaku, terpasang offline saat boot pertama.";; esac; fi
   [ "$openclash" = "true" ] && echo "- OpenClash 0.48.002 tertanam format sesuai versi (24 .ipk upstream, 25 .apk), SHA256 terpaku, core mihomo 1.19.35 terpasang di /etc/openclash/core/clash_meta saat boot pertama."
   [ "$tomato" = "true" ] && echo "- Tomato Tunnel 1.8.2 + add-on xray tertanam, SHA256 terpaku, terpasang offline saat boot pertama; autostart bawaan mati."
@@ -202,9 +203,9 @@ done
   echo
   echo "## Kelemahan / belum teruji"
   echo
-  if [ "$sumber_kernel" = "flippy" ] || [ "$kernel" != "6.12.y" ]; then echo "- Kernel $sumber_kernel cabang $kernel belum terbukti boot di HG680P asli (yang terbukti ophub 6.12.y): uji di microSD dulu, jangan langsung eMMC. Bila gagal boot, cabut microSD dan build ulang dengan ophub 6.12.y."; fi
+  if [ "$kernel" != "6.12.y" ]; then echo "- Kernel $sumber_kernel cabang $kernel belum terbukti boot di HG680P asli (yang terbukti ophub 6.12.y dan Flippy 6.12.y): uji di microSD dulu, jangan langsung eMMC. Bila gagal boot, cabut microSD dan build ulang dengan cabang 6.12.y."; fi
   echo "- Build berhasil dan SHA256 cocok bukan bukti boot: boot, WiFi internal, modem, dan tethering belum teruji di STB asli untuk image ini."
-  echo "- Pemasangan aplikasi/package saat boot pertama belum terbukti di hardware; lognya di /root/dzawrt-apps/install.log dan /root/dzawrt-packages/install.log."
+  echo "- Pemasangan aplikasi/package saat boot pertama: package DzaWrt dipasang satu-satu, diverifikasi, lalu rpcd/uhttpd di-restart agar objek ubus dzaparental terdaftar (perbaikan RPCError Object not found 2026-12-21); gagal pasang dicoba lagi boot berikutnya. Hasil sesudah perbaikan belum teruji hardware; lognya di /root/dzawrt-apps/install.log dan /root/dzawrt-packages/install.log."
   echo "- Nikki/OpenClash pada build ini memakai format sesuai versi $version (24 .ipk upstream, 25 .apk); modemdata dan wwand hanya cabang 25, pada 24 modemdata dilewati dan manajer modem ModemManager."
   echo "- Password bawaan root/root hanya untuk login pertama, wajib diganti."
   echo

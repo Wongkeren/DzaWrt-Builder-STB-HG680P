@@ -163,6 +163,14 @@ wireless.sta0.network=wan
         for name in ('etc/uci-defaults/99-zz-dzawrt-wifi-on',
                      'usr/lib/dzawrt/wifi-on.sh'):
             assert name in names and names[name].mode & 0o111
+        # Autoload driver: tanpa ini phy/menu Wireless hilang.
+        with tarfile.open(rootfs, 'r:gz') as tar:
+            isi = {n: tar.extractfile(names[n]).read().decode().split()
+                   for n in ('etc/modules.d/10-cfg80211',
+                             'etc/modules.d/20-usb-wifi')}
+        assert isi['etc/modules.d/10-cfg80211'] == \
+            ['rfkill', 'cfg80211', 'mac80211']
+        assert isi['etc/modules.d/20-usb-wifi'] == ['rtl8xxxu']
         print('PASS tanam-rootfs-gerbang')
 
     print('Semua uji sandbox wifi-on lulus')

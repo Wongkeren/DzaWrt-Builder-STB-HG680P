@@ -337,6 +337,18 @@ def main():
                 assert word not in text, (path, word)
     print('PASS teks-publik')
 
+    # TinyFM wajib ditanam build rootfs + gerbangnya ada.
+    build = (ROOT / 'scripts/build-hg680p-rootfs.py').read_text()
+    assert 'inject-tinyfm.py' in build
+    tiny = (ROOT / 'scripts/inject-tinyfm.py').read_text()
+    assert 'luci-app-tinyfilemanager.json' in tiny
+    assert 'www/tinyfilemanager/index.php' in tiny
+    # First-boot package: restart rpcd + exit gagal agar dicoba lagi.
+    inj = (ROOT / 'scripts/inject-packages.py').read_text()
+    assert '/etc/init.d/rpcd restart' in inj
+    assert 'exit $rc' in inj
+    assert '/usr/libexec/rpcd/dzaparental' in inj
+    print('PASS tinyfm-rpcd-firstboot')
     print('Semua uji sandbox pilihan lulus')
     return 0
 
