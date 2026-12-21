@@ -1,11 +1,6 @@
 #!/usr/bin/env python3
-"""Uji sandbox patch wifi-on DzaWrt dengan uci/wifi tiruan.
-
-Kasus: AP mati bawaan, radio tanpa AP, interface sta tidak
-diutak-atik, radio belum ada (hotplug terpasang, tanpa error),
-konfigurasi belum ada lalu dibuat wifi config, dan penanda
-selesai mencegah patch menyalakan ulang WiFi pilihan pengguna.
-"""
+"""Uji sandbox patch wifi-on dengan uci/wifi tiruan: AP mati, radio kosong,
+sta tak diubah, hotplug, dan penanda selesai."""
 import os, pathlib, subprocess, sys, tarfile, tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]

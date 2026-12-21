@@ -1,15 +1,7 @@
 #!/usr/bin/env python3
 """Uji sandbox pilihan build HG680P, tanpa jaringan.
-
-Membuktikan: filter package tertanam, manajer modem tidak pernah
-dua-duanya, WiFi mati tanpa package WiFi/patch, aplikasi terpilih
-saja yang ditanam (SHA256 terpaku), package vendor di repo hanya
-teks base64 (*.apk.b64, tanpa .apk binary) yang ter-decode menjadi
-.apk dengan SHA256 sama seperti aslinya, pilihan khusus cabang 25
-Nikki/OpenClash .ipk 24 dan wwand 25 saja, workflow memuat semua input beserta
-bawaannya, dan catatan release (collect-image) memuat pilihan
-terpilih beserta login root/root wajib ganti.
-"""
+Memeriksa filter package, manajer modem, WiFi/aplikasi terpilih, vendor base64,
+input workflow, dan notes release."""
 import importlib.util, io, json, os, pathlib, subprocess, sys
 import tarfile, tempfile
 
@@ -185,9 +177,8 @@ def main():
         assert 'etc/uci-defaults/99-zz-dzawrt-packages' not in names
     print('PASS filter-package')
 
-    # 7. Tanam aplikasi ke rootfs tiruan: hanya terpilih +
-    #    modemdata + wwand, skrip first-boot sehat, core OpenClash
-    #    disalin skrip ke /etc/openclash/core/clash_meta.
+    # 7. Tanam aplikasi ke rootfs tiruan: hanya terpilih + modemdata + wwand;
+    #    core OpenClash disalin ke /etc/openclash/core/clash_meta.
     apps = load_module('inject_apps', APPS)
     with tempfile.TemporaryDirectory() as td:
         rootfs = fake_rootfs(td, {
@@ -209,10 +200,8 @@ def main():
         assert '/etc/openclash/core/clash_meta' in script
         assert 'apk add --allow-untrusted' in script
         assert 'opkg install' in script
-    # Vendor di repo hanya teks base64: 7 wwand + 2 modemdata
-    # *.apk.b64 (UTF-8/ASCII), tanpa .apk binary sama sekali.
-    # Decode-nya harus menghasilkan .apk dengan SHA256 terpaku
-    # yang sama seperti .apk vendor aslinya.
+    # Vendor di repo hanya teks base64 (*.apk.b64), tanpa .apk binary;
+    # decode menghasilkan .apk dengan SHA256 terpaku yang sama.
     import base64 as b64mod, hashlib
     for subdir, jumlah in (('wwand-packages', 7),
                            ('dzawrt-apps-vendor', 2)):

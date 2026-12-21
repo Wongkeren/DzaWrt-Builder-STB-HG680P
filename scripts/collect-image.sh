@@ -1,9 +1,6 @@
 #!/usr/bin/env bash
-# Kumpulkan image hasil packaging ophub ke dist/ + SHA256 + notes.
-# Action ophub menulis output di luar workspace (openwrt/out di folder
-# action) dan mengumumkannya lewat env PACKAGED_OUTPUTPATH.
-# Argumen ke-4: pilihan workflow "wifi_internal=true nikki=false ..."
-# (sama persis dengan input workflow) untuk catatan release.
+# Kumpulkan image packaging ophub (env PACKAGED_OUTPUTPATH) ke dist/ + SHA256 + notes.
+# Argumen ke-4: pilihan workflow untuk catatan release.
 set -euo pipefail
 
 version="${1:-}"
@@ -50,9 +47,7 @@ else
 fi
 
 
-# Karakter kernel: uraian jujur untuk catatan Release, sama-sama
-# diuraikan baik build ophub maupun Flippy, agar rencana build
-# kernel berbeda bisa dibandingkan dari catatan hasil build.
+# Karakter kernel untuk catatan Release (ophub maupun Flippy).
 if [ "$sumber_kernel" = "flippy" ]; then
   kernel_nama="Flippy"
   kernel_tag="kernel_flippy"
@@ -119,9 +114,8 @@ for f in dist/*.img.gz; do
 done
 ls -lh dist
 for f in dist/*.img.gz; do gzip -t "$f"; done
-# Gerbang verifikasi boot: partisi boot FAT32 wajib berisi zImage,
-# uInitrd, DTB p212, uEnv/extlinux menunjuk p212 + root=UUID.
-# Gagal di sini = build berhenti, Release tidak terbit.
+# Gerbang verifikasi boot: FAT32 wajib berisi zImage/uInitrd/DTB p212,
+# uEnv/extlinux menunjuk p212 + root=UUID. Gagal = Release tidak terbit.
 for f in dist/*.img.gz; do
   [ "${DZA_SKIP_VERIFY_BOOT:-}" = "1" ] && break
   tmp_img="$(mktemp --suffix=.img)"

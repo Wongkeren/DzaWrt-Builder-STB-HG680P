@@ -1,11 +1,6 @@
 #!/usr/bin/env python3
-"""Uji sandbox pilihan sumber kernel ophub/Flippy, tanpa jaringan.
-
-Membuktikan: pilih_asset memilih versi terbaru per cabang, workflow
-memuat input sumber_kernel (bawaan ophub) + pemetaan kernel_usage
-flippy/stable + langkah cek-kernel, dan catatan release menyebut
-sumber kernel terpilih beserta peringatan boot Flippy belum terbukti.
-"""
+"""Uji sandbox pilihan kernel ophub/Flippy, tanpa jaringan.
+Memeriksa pilih_asset, input workflow, dan notes release sumber kernel."""
 import gzip, importlib.util, os, pathlib, subprocess, tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -63,9 +58,8 @@ def main():
                   "sumber_kernel=${{ inputs.sumber_kernel }}"):
         assert wajib in wf, wajib
 
-    # Workflow wajib YAML valid: ekspresi ${{ }} tanpa tanda kutip di
-    # flow mapping {..} merusak parse, GitHub menolak workflow dan
-    # tombol Run workflow hilang (run push #10 Failure).
+    # Workflow wajib YAML valid: ${{ }} tanpa kutip di flow mapping
+    # merusak parse dan tombol Run workflow hilang.
     import yaml
     for salinan in ("workflow-siap/builder-hg680p.yml",
                     ".github/workflows/builder-hg680p.yml"):

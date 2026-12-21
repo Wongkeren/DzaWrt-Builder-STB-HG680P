@@ -1,28 +1,7 @@
 #!/usr/bin/env python3
-"""Tanam aplikasi pilihan + modemdata + wwand ke rootfs HG680P.
-
-Aplikasi terpilih diunduh dari upstream dengan SHA256 terpaku
-(pinned), diverifikasi, lalu ditanam ke /root/dzawrt-apps/ beserta
-skrip first-boot /etc/uci-defaults/99-zz-dzawrt-apps yang
-memasangnya offline saat boot pertama (dependensi sudah ikut di
-rootfs lewat ASU). Core OpenClash (mihomo) ditanam sebagai
-/root/dzawrt-apps/clash_meta dan skrip first-boot menyalinnya ke
-/etc/openclash/core/clash_meta sesudah package terpasang.
-
-modemdata selalu ikut (2 package vendor di files/root/
-dzawrt-apps-vendor/). wwand ditanam bila manajer modem = wwand
-(7 package vendor di files/root/wwand-packages/ + skrip
-first-boot 98-dzawrt-wwand). Package vendor disimpan di repo
-sebagai teks base64 (*.apk.b64, UTF-8) agar snapshot repo hanya
-berisi teks; saat tanam file itu di-decode kembali menjadi .apk
-dan SHA256 isi .apk hasil decode diverifikasi terhadap hash
-terpaku (VENDOR_SHA256), jadi isi yang ditanam sama persis
-dengan .apk vendor aslinya. Nikki/OpenClash/Tomato tersedia
-24/25 (.ipk upstream terpaku SHA256 cabang 24, .apk cabang
-25; Nikki 24.10 v1.27.0). modemdata dan wwand
-hanya .apk cabang 25: modemdata dilewati di 24, wwand di 24
-gagal jelas sebelum ASU (pakai ModemManager).
-"""
+"""Tanam aplikasi pilihan + modemdata + wwand ke rootfs, dipasang offline saat boot pertama.
+Unduhan SHA256 terpaku; vendor di repo teks base64 (*.apk.b64), di-decode + diverifikasi saat tanam.
+modemdata/wwand hanya .apk 25: modemdata dilewati di 24, wwand di 24 gagal jelas."""
 import argparse, base64, binascii, gzip, hashlib, io, json, pathlib
 import subprocess, sys, tarfile, urllib.request
 
@@ -87,11 +66,8 @@ CATALOG = {
 OPENCLASH_CORE = ('mihomo-linux-arm64-v1.19.35.gz', MIHOMO_GZ_URL,
                   'c905e5b269be631c0b0335ea23e26693d168f01ffc6bedcd818f6e7fa86fcf94')
 
-# Package vendor tertanam: di repo berupa teks base64
-# (files/root/<subdir>/<nama>.apk.b64), di-decode saat tanam.
-# SHA256 terpaku ini adalah hash isi .apk hasil decode, sama
-# dengan hash .apk vendor aslinya; decode yang tidak cocok
-# menggagalkan build.
+# Vendor di repo teks base64 (*.apk.b64); SHA256 terpaku = hash isi
+# .apk hasil decode, tidak cocok = build gagal.
 VENDOR_SHA256 = {
     'dzawrt-apps-vendor': {
         'luci-app-modemdata-1.0.32-r20260709.apk':
@@ -204,12 +180,7 @@ def vendor_apk_name(path):
 
 
 def decode_vendor(path):
-    """Decode satu *.apk.b64 menjadi bytes .apk terverifikasi.
-
-    Gagal jelas (SystemExit) bila base64 rusak, nama tidak ada di
-    katalog terpaku, atau SHA256 isi .apk hasil decode tidak
-    cocok dengan VENDOR_SHA256.
-    """
+    """Decode satu *.apk.b64; gagal jelas bila rusak/tak dikenal/SHA256 tak cocok."""
     path = pathlib.Path(path)
     name = vendor_apk_name(path)
     pinned = None
@@ -233,11 +204,7 @@ def decode_vendor(path):
 
 
 def load_vendor(subdir):
-    """Decode semua vendor satu folder: dict nama .apk -> bytes.
-
-    Set file harus persis katalog terpaku folder itu; file hilang
-    atau berlebih menggagalkan build sebelum tanam.
-    """
+    """Decode semua vendor satu folder; set file harus persis katalog terpaku."""
     paths = vendor_files(subdir)
     names = [vendor_apk_name(p) for p in paths]
     expected = sorted(VENDOR_SHA256[subdir])
@@ -299,10 +266,7 @@ def download_pinned(name, url, sha256):
 
 
 def collect(version, nikki, openclash, tomato, manajer_modem):
-    """Unduh terpilih + baca vendor; kembalikan (files, wwand_files).
-
-    files: dict nama tujuan di root/dzawrt-apps/ -> bytes.
-    """
+    """Unduh terpilih + baca vendor; kembalikan (files, wwand_files)."""
     rencana = plan(version, nikki, openclash, tomato, manajer_modem)
     files = {}
     for item in rencana['unduhan']:
