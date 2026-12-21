@@ -28,21 +28,22 @@ Build berjalan sepenuhnya di GitHub Actions. Satu kali klik menghasilkan image f
 | `dzaparental` | boolean | `false` | dzaparental + LuCI (kontrol orang tua) |
 | `panel_dzawrt` | boolean | `true` | Panel DzaWrt |
 | `jarviswrt` | boolean | `false` | JarvisWrt (remote OpenWrt, switch tetap OFF) |
+| `optimasi_starlink` | boolean | `false` | Optimasi Starlink (dibuat oleh DzaWrt, master OFF) |
 | `manajer_modem` | choice | `wwand` | `wwand` (hanya 25.12.6) atau `modemmanager`; tidak pernah dua-duanya |
 
 - **modemdata selalu ikut** pada cabang 25 (.apk vendor tertanam, terpasang offline saat boot pertama). Pada 24.10.8 modemdata dilewati dengan peringatan di log karena tidak ada varian .ipk-nya.
 - **Package vendor disimpan sebagai teks base64**: modemdata dan wwand tidak disimpan di repo sebagai .apk binary, melainkan sebagai file teks UTF-8 `*.apk.b64` di `files/root/dzawrt-apps-vendor/` dan `files/root/wwand-packages/`. Saat build, `scripts/inject-apps.py` men-decode file base64 itu kembali menjadi .apk dan memverifikasi SHA256 isi .apk hasil decode terhadap hash terpaku sebelum ditanam ke rootfs, jadi isi yang terpasang sama persis dengan .apk vendor aslinya.
 - Nikki dan OpenClash tersedia di 24.10.8/25.12.6: .ipk upstream terpaku SHA256 untuk 24 (Nikki 24.10 v1.27.0, OpenClash 0.48.002 .ipk), .apk untuk 25. wwand hanya cabang 25 (.apk feed resminya); di 24 pilih `modemmanager`, memilih wwand di sana gagal jelas sebelum ASU.
-- Aplikasi mati berarti benar-benar tidak ditanam. dzaparental/panel/JarvisWrt semua mati berarti Release package tidak diunduh sama sekali.
+- Aplikasi mati berarti benar-benar tidak ditanam. dzaparental/panel/JarvisWrt/Optimasi Starlink semua mati berarti Release package tidak diunduh sama sekali.
 - IP LAN bawaan `192.168.1.1`, hostname `Dza-Wrt`, zona waktu Asia/Jakarta. Login LuCI pertama: user `root`, password `root` — **wajib langsung ganti password root**.
-- Hasil berupa image `.img.gz` terverifikasi gzip beserta `SHA256SUMS.txt` dan catatan Release yang menyebut isi build terpilih (versi/kernel/partisi/WiFi/aplikasi/manajer modem/modemdata).
+- Hasil berupa image `.img.gz` terverifikasi gzip beserta `SHA256SUMS.txt` dan catatan Release yang menyebut isi build terpilih (versi/kernel/partisi/WiFi/aplikasi/manajer modem/modemdata), termasuk bagian **Kernel build ini** yang menguraikan sumber kernel terpilih (ophub atau Flippy sama-sama diuraikan), cabang dan versi persisnya, karakter serta beda kedua sumber kernel, status boot terbukti/belum, dan cara membandingkan kernel berbeda pada build berikutnya.
 - Rilis terbaru saja: build sukses berikutnya mengganti rilis sebelumnya.
 
 ## Cara kerja
 
 1. Rootfs OpenWrt armsr/armv8 diminta dari ASU resmi OpenWrt melalui `scripts/build-hg680p-rootfs.py`, dengan paket dasar DzaWrt termasuk `dnsmasq-full`, `coreutils-base64`, dan `coreutils-timeout`, ditambah dependensi aplikasi terpilih saja (Nikki, OpenClash, Tomato, AdGuard Home, ModemManager) dan tanpa package WiFi/wwand bila pilihan itu mati.
 2. Patch wifi-on ditanam hanya bila `wifi_internal` menyala: AP internal aktif sendiri habis flash, SSID `DzaWrt`, aman bila radio belum terdeteksi (menunggu lewat hotplug; sekali berhasil, WiFi pilihan pengguna tidak dinyalakan ulang).
-3. Package DzaWrt terpilih (dzaparental, panel DzaWrt, JarvisWrt) diambil dari Release Builder Package OpenWrt per versi yang sama (`latest-package-<versi>`; `.ipk` untuk 24.10.8, `.apk` untuk 25.12.6), diverifikasi SHA256, ditanam ke rootfs, dan terpasang offline saat boot pertama. Bila Release package belum ada, build tetap lanjut dengan peringatan di log.
+3. Package DzaWrt terpilih (dzaparental, panel DzaWrt, JarvisWrt, Optimasi Starlink) diambil dari Release Builder Package OpenWrt per versi yang sama (`latest-package-<versi>`; `.ipk` untuk 24.10.8, `.apk` untuk 25.12.6), diverifikasi SHA256, ditanam ke rootfs, dan terpasang offline saat boot pertama. Bila Release package belum ada, build tetap lanjut dengan peringatan di log.
 4. Aplikasi terpilih (Nikki, OpenClash + core mihomo ke `/etc/openclash/core/clash_meta`, Tomato + xray) diunduh dari upstream dengan SHA256 terpaku, ditanam ke `/root/dzawrt-apps/`, dan terpasang offline saat boot pertama. AdGuard Home masuk lewat ASU. modemdata selalu ikut pada cabang 25; wwand tertanam bila manajer modem `wwand`. Keduanya berasal dari package vendor base64 (`*.apk.b64` di repo) yang di-decode menjadi .apk dan diverifikasi SHA256-nya saat build sebelum ditanam.
 5. Sebelum packaging, `scripts/cek-kernel.py` memastikan asset kernel sumber+cabang terpilih ada di Release ophub/kernel (tag `kernel_stable` untuk ophub, `kernel_flippy` untuk Flippy) dan mencatat nama file + SHA256 upstream ke log build; build gagal jelas bila asset tidak ada. Rootfs lalu dipaketkan untuk board HG680P `s905x` dengan kernel pilihan itu.
 6. Image diverifikasi, dihitung SHA256-nya, lalu diterbitkan ke Release `latest-hg680p` dengan catatan isi build terpilih, update, kelemahan/belum teruji, serta syarat dan langkah pasang.
@@ -50,7 +51,7 @@ Build berjalan sepenuhnya di GitHub Actions. Satu kali klik menghasilkan image f
 ## Cara pakai
 
 1. Buka tab **Actions** → **Builder STB HG680P** → **Run workflow**.
-2. Pilih versi OpenWrt, ukuran partisi, sumber kernel (ophub/Flippy), cabang kernel, WiFi internal, aplikasi (Nikki/OpenClash/Tomato/AdGuard Home/dzaparental/panel DzaWrt/JarvisWrt), dan manajer modem sesuai tabel pilihan di atas.
+2. Pilih versi OpenWrt, ukuran partisi, sumber kernel (ophub/Flippy), cabang kernel, WiFi internal, aplikasi (Nikki/OpenClash/Tomato/AdGuard Home/dzaparental/panel DzaWrt/JarvisWrt/Optimasi Starlink), dan manajer modem sesuai tabel pilihan di atas.
 3. Tunggu build selesai (tanda hijau).
 4. Unduh image dari **Releases** (`latest-hg680p`), verifikasi SHA256, lalu flash sesuai prosedur perangkat Anda.
 5. Buka LuCI di `http://192.168.1.1`, login dengan user `root` dan password `root`, lalu **wajib langsung ganti password root** sebelum perangkat dipakai.
