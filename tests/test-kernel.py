@@ -62,6 +62,16 @@ def main():
                   "sumber_kernel=${{ inputs.sumber_kernel }}"):
         assert wajib in wf, wajib
 
+    # Workflow wajib YAML valid: ekspresi ${{ }} tanpa tanda kutip di
+    # flow mapping {..} merusak parse, GitHub menolak workflow dan
+    # tombol Run workflow hilang (run push #10 Failure).
+    import yaml
+    for salinan in ("workflow-siap/builder-hg680p.yml",
+                    ".github/workflows/builder-hg680p.yml"):
+        dok = yaml.safe_load((ROOT / salinan).read_text())
+        pemicu = dok.get(True) or dok.get("on")
+        assert "workflow_dispatch" in pemicu, salinan
+
     n = notes("sumber_kernel=flippy wifi_internal=true")
     assert "kernel flippy 6.12.y" in n
     assert "kernel_flippy" in n and "SHA256" in n

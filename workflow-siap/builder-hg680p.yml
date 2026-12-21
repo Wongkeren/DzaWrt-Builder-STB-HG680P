@@ -113,7 +113,10 @@ jobs:
             manajer_modem=${{ inputs.manajer_modem }}
         run: bash scripts/collect-image.sh '${{ inputs.version }}' '${{ inputs.kernel }}' '${{ inputs.partition_mib }}' "$PILIHAN"
       - uses: actions/upload-artifact@v4
-        with: {name: hg680p-${{ inputs.sumber_kernel }}-${{ inputs.kernel }}, path: dist/*, retention-days: 7}
+        with:
+          name: 'hg680p-${{ inputs.sumber_kernel }}-${{ inputs.kernel }}'
+          path: dist/*
+          retention-days: 7
       - name: Release per kernel (ophub/Flippy tidak saling mengganti)
         env: {GH_TOKEN: '${{ github.token }}'}
         run: |
