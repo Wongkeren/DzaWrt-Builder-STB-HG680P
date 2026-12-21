@@ -3,7 +3,8 @@
 
 Pilihan build sama dengan workflow dan builder DzaWrt: WiFi
 internal, aplikasi Nikki/OpenClash/Tomato/AdGuard Home,
-panel DzaWrt, JarvisWrt, Optimasi Starlink, dan manajer modem
+panel DzaWrt, JarvisWrt, Optimasi Starlink, Control Manager,
+dan manajer modem
 (wwand atau ModemManager, tidak pernah dua-duanya). modemdata
 selalu ikut pada cabang 25. Pilihan benar-benar dihormati:
 WiFi mati berarti tanpa package WiFi dan tanpa patch wifi-on,
@@ -37,9 +38,16 @@ APP_DEPS = {
     'adguard': ('adguardhome', 'luci-app-adguardhome'),
     'optimasi_starlink': ('sqm-scripts', 'kmod-sched-cake'),
     'jarviswrt': ('tailscale',),
+    # Dependensi Control Manager (Makefile package-nya): sebagian
+    # sudah di packages.txt dasar, dedup menjaga tidak dobel; daftar
+    # ini memastikan lengkap hanya saat pilihan ini menyala.
+    'control_manager': ('dnsmasq-full', 'nftables', 'https-dns-proxy',
+                        'curl', 'ca-bundle', 'jsonfilter',
+                        'coreutils-timeout'),
 }
 APPS = ('nikki', 'openclash', 'tomato', 'adguard',
-        'panel_dzawrt', 'jarviswrt', 'optimasi_starlink')
+        'panel_dzawrt', 'jarviswrt', 'optimasi_starlink',
+        'control_manager')
 
 
 def bool_arg(value):
@@ -63,6 +71,7 @@ def parse_args(argv=None):
     p.add_argument('--panel-dzawrt', type=bool_arg, default=True)
     p.add_argument('--jarviswrt', type=bool_arg, default=False)
     p.add_argument('--optimasi-starlink', type=bool_arg, default=False)
+    p.add_argument('--control-manager', type=bool_arg, default=False)
     p.add_argument('--manajer-modem', choices=('wwand', 'modemmanager'),
                    default='wwand')
     p.add_argument('--dry-run', action='store_true',
@@ -114,6 +123,8 @@ def pilih_package(a):
         pilih.append('jarviswrt')
     if a.optimasi_starlink:
         pilih.append('optimasi_starlink')
+    if a.control_manager:
+        pilih.append('control_manager')
     return pilih
 
 

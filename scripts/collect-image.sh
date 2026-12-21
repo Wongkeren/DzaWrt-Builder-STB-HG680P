@@ -15,6 +15,7 @@ pilihan="${4:-}"
 wifi_internal=true; nikki=false; openclash=false; tomato=false
 adguard=false; panel_dzawrt=true; jarviswrt=false
 manajer_modem=wwand; sumber_kernel=ophub; optimasi_starlink=false
+control_manager=false
 for kv in $pilihan; do
   case "$kv" in
     wifi_internal=*) wifi_internal="${kv#*=}" ;;
@@ -27,6 +28,7 @@ for kv in $pilihan; do
     manajer_modem=*) manajer_modem="${kv#*=}" ;;
     sumber_kernel=*) sumber_kernel="${kv#*=}" ;;
     optimasi_starlink=*) optimasi_starlink="${kv#*=}" ;;
+    control_manager=*) control_manager="${kv#*=}" ;;
   esac
 done
 ya_tidak() { [ "$1" = "true" ] && echo "ya" || echo "tidak"; }
@@ -38,6 +40,7 @@ aplikasi=""
 [ "$panel_dzawrt" = "true" ] && aplikasi="$aplikasi panel-DzaWrt"
 [ "$jarviswrt" = "true" ] && aplikasi="$aplikasi JarvisWrt"
 [ "$optimasi_starlink" = "true" ] && aplikasi="$aplikasi Optimasi-Starlink"
+[ "$control_manager" = "true" ] && aplikasi="$aplikasi Control-Manager"
 [ -n "$aplikasi" ] || aplikasi=" (tidak ada)"
 case "$version" in
   25.*) modemdata="ya (selalu ikut, .apk cabang 25)" ;;
@@ -144,7 +147,7 @@ done
   echo "- Image firmware STB HG680P (Amlogic S905X), OpenWrt $version, kernel $sumber_kernel $kernel, partisi rootfs $partition_mib MiB."
   for f in dist/*.img.gz; do echo "- File: \`$(basename "$f")\` ($(du -h "$f" | cut -f1))"; done
   echo "- Tanggal build (UTC): $(date -u '+%Y-%m-%d %H:%M')"
-  echo "- Pilihan workflow build ini: sumber_kernel=$sumber_kernel wifi_internal=$wifi_internal nikki=$nikki openclash=$openclash tomato=$tomato adguard=$adguard panel_dzawrt=$panel_dzawrt jarviswrt=$jarviswrt optimasi_starlink=$optimasi_starlink manajer_modem=$manajer_modem"
+  echo "- Pilihan workflow build ini: sumber_kernel=$sumber_kernel wifi_internal=$wifi_internal nikki=$nikki openclash=$openclash tomato=$tomato adguard=$adguard panel_dzawrt=$panel_dzawrt jarviswrt=$jarviswrt optimasi_starlink=$optimasi_starlink control_manager=$control_manager manajer_modem=$manajer_modem"
   echo
   echo "## Isi build terpilih"
   echo
@@ -180,11 +183,12 @@ done
   [ "$openclash" = "true" ] && echo "- OpenClash 0.48.002 tertanam format sesuai versi (24 .ipk upstream, 25 .apk), SHA256 terpaku, core mihomo 1.19.35 terpasang di /etc/openclash/core/clash_meta saat boot pertama."
   [ "$tomato" = "true" ] && echo "- Tomato Tunnel 1.8.2 + add-on xray tertanam, SHA256 terpaku, terpasang offline saat boot pertama; autostart bawaan mati."
   [ "$adguard" = "true" ] && echo "- AdGuard Home dari feed resmi OpenWrt lewat ASU; atur port DNS/web UI-nya agar tidak bentrok dengan dnsmasq-full (53) dan LuCI (80)."
-  if [ "$panel_dzawrt" = "true" ] || [ "$jarviswrt" = "true" ] || [ "$optimasi_starlink" = "true" ]; then
-    echo "- Package DzaWrt terpilih (panel DzaWrt=$(ya_tidak "$panel_dzawrt"), JarvisWrt=$(ya_tidak "$jarviswrt"), Optimasi Starlink=$(ya_tidak "$optimasi_starlink")) diambil dari Release Builder Package OpenWrt versi yang sama, diverifikasi SHA256, tertanam dan terpasang offline saat boot pertama bila Release package-nya sudah terbit sebelum build ini; switch JarvisWrt tetap OFF."
+  if [ "$panel_dzawrt" = "true" ] || [ "$jarviswrt" = "true" ] || [ "$optimasi_starlink" = "true" ] || [ "$control_manager" = "true" ]; then
+    echo "- Package DzaWrt terpilih (panel DzaWrt=$(ya_tidak "$panel_dzawrt"), JarvisWrt=$(ya_tidak "$jarviswrt"), Optimasi Starlink=$(ya_tidak "$optimasi_starlink"), Control Manager=$(ya_tidak "$control_manager")) diambil dari Release Builder Package OpenWrt versi yang sama, diverifikasi SHA256, tertanam dan terpasang offline saat boot pertama bila Release package-nya sudah terbit sebelum build ini; switch JarvisWrt tetap OFF."
   else
-    echo "- Tidak ada package DzaWrt (panel/JarvisWrt/Optimasi Starlink semua mati): Release package tidak diunduh pada build ini."
+    echo "- Tidak ada package DzaWrt (panel/JarvisWrt/Optimasi Starlink/Control Manager semua mati): Release package tidak diunduh pada build ini."
   fi
+  [ "$control_manager" = "true" ] && echo "- Control Manager 1.0-r1 (dibuat oleh DzaWrt; control-manager + luci-app-control-manager): filter DNS + blokir per perangkat, menu LuCI Services > Control Manager. Saklar utama bawaan OFF: habis flash dan reboot belum memfilter apa pun; nyalakan manual dari LuCI sesudah memastikan LuCI normal, matikan kapan saja untuk kembali normal. Dependensi dnsmasq-full, nftables, https-dns-proxy, curl, ca-bundle, jsonfilter, coreutils-timeout ikut di rootfs. Belum terbukti di HG680P asli untuk image ini: uji microSD dulu, reboot sekali dengan saklar OFF sebelum menyalakan."
   echo "- Release ini menggantikan image sebelumnya pada tag yang sama."
   echo
   echo "## Syarat dan langkah pasang (step by step)"
