@@ -11,10 +11,9 @@ rootfs di /root/dzawrt-packages/ beserta skrip first-boot
 saat boot pertama (dependensi sudah ikut di packages.txt rootfs).
 
 Pilihan package diatur lewat --pilih panel_dzawrt,jarviswrt,
-optimasi_starlink,control_manager atau env DZAWRT_PILIH_PACKAGE
+optimasi_starlink atau env DZAWRT_PILIH_PACKAGE
 dengan isi sama (panel_dzawrt = dzawrt, jarviswrt = jarviswrt,
-optimasi_starlink = optimasi-starlink + luci-app-optimasi-starlink,
-control_manager = control-manager + luci-app-control-manager).
+optimasi_starlink = optimasi-starlink + luci-app-optimasi-starlink).
 Tanpa --pilih/env, semuanya ditanam (perilaku lama). Semua mati
 (--pilih kosong) berarti
 release tidak diunduh sama sekali dan tanam lama dibuang.
@@ -36,7 +35,6 @@ GROUPS = {
     'panel_dzawrt': ('dzawrt',),
     'jarviswrt': ('jarviswrt',),
     'optimasi_starlink': ('optimasi-starlink', 'luci-app-optimasi-starlink'),
-    'control_manager': ('control-manager', 'luci-app-control-manager'),
 }
 WANTED = tuple(pkg for pkgs in GROUPS.values() for pkg in pkgs)
 
@@ -77,7 +75,7 @@ INSTALL_SCRIPT = '''#!/bin/sh
 # Pasang package DzaWrt tertanam (offline, dependensi sudah di rootfs).
 # Satu-satu per berkas: satu package gagal tidak menggagalkan yang lain.
 # Sesudah pasang: cache LuCI dibersihkan dan rpcd/uhttpd di-restart agar
-# objek ubus (mis. optimasi-starlink, controlmanager) terdaftar;
+# objek ubus (mis. optimasi-starlink) terdaftar;
 # tanpa itu LuCI tampil
 # RPCError "Object not found" (terbukti Flippy 2026-12-21: postinst
 # rpcd restart berjalan saat rpcd belum hidup di boot pertama).
@@ -107,11 +105,6 @@ for f in /root/dzawrt-packages/luci-app-optimasi-starlink*; do
   [ -f "$f" ] || continue
   [ -x /usr/libexec/rpcd/optimasi-starlink ] && [ -x /usr/bin/optimasi-starlink ] || {
     echo "VERIFIKASI GAGAL: backend optimasi-starlink tidak terpasang"; rc=1; }
-done
-for f in /root/dzawrt-packages/luci-app-control-manager*; do
-  [ -f "$f" ] || continue
-  [ -x /usr/bin/controlmanager ] || {
-    echo "VERIFIKASI GAGAL: backend control-manager tidak terpasang"; rc=1; }
 done
 for f in /root/dzawrt-packages/dzawrt-*; do
   [ -f "$f" ] || continue
@@ -157,8 +150,7 @@ def select_assets(release, version, wanted=WANTED):
             continue
         for pkg in wanted:
             # Cocok dari awal nama file: luci-app-optimasi-starlink
-            # tidak tertukar dengan optimasi-starlink, begitu pula
-            # luci-app-control-manager dengan control-manager.
+            # tidak tertukar dengan optimasi-starlink.
             if re.match(rf'{re.escape(pkg)}[-_]', name):
                 if pkg not in picked or name > picked[pkg]['name']:
                     picked[pkg] = asset
