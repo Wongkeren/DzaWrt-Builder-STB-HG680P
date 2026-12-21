@@ -244,6 +244,9 @@ def main(argv=None):
                           a.out])
             else:
                 print('WiFi internal mati: patch wifi-on tidak ditanam')
+            run_step('Tanam Tiny File Manager',
+                     [sys.executable, str(ROOT / 'scripts/inject-tinyfm.py'),
+                      a.out])
             run_step('Tanam package DzaWrt terpilih',
                      [sys.executable, str(ROOT / 'scripts/inject-packages.py'),
                       a.version, a.out, '--pilih', ','.join(pilih_package(a))])

@@ -76,14 +76,15 @@ def main():
     n = notes("sumber_kernel=flippy wifi_internal=true")
     assert "kernel flippy 6.12.y" in n
     assert "kernel_flippy" in n and "SHA256" in n
-    assert "belum terbukti boot di HG680P asli" in n
+    assert "Flippy 6.12.123 terbukti boot" in n
+    assert "Tiny File Manager tertanam" in n and "rtl8xxxu" in n
     assert "microSD" in n
     # Uraian Flippy: karakter, beda dengan ophub, versi persis,
-    # status boot belum terbukti, rencana kernel berbeda.
+    # status boot terbukti 2026-12-21, rencana kernel berbeda.
     assert "## Kernel build ini: Flippy cabang 6.12.y" in n
     assert "Karakter Flippy:" in n and "Beda dengan ophub:" in n
     assert "Versi kernel persis pada image: 6.12.123" in n
-    assert "Status boot: BELUM TERBUKTI" in n
+    assert "Status boot: TERBUKTI boot di HG680P asli" in n
     assert "Rencana kernel berbeda:" in n
 
     n = notes("sumber_kernel=ophub wifi_internal=true")
