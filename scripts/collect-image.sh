@@ -143,7 +143,7 @@ done
   echo "- $kernel_beda"
   echo "- Karakter cabang $kernel: $cabang_karakter."
   echo "- Status boot: $boot_status"
-  echo "- Rencana kernel berbeda: build ulang dengan sumber/cabang kernel lain menghasilkan image terpisah dengan rootfs dan pilihan aplikasi yang sama persis, jadi perbandingannya murni kernel. Catatan Release build berikutnya akan menguraikan kernel barunya dengan cara yang sama. Perhatian: Release tag latest-hg680p selalu diganti build sukses berikutnya, jadi unduh dan simpan image ini dulu bila ingin menyimpan dua kernel untuk dibandingkan."
+  echo "- Rencana kernel berbeda: build ulang dengan sumber/cabang kernel lain menghasilkan image terpisah dengan rootfs dan pilihan aplikasi yang sama persis, jadi perbandingannya murni kernel. Catatan Release build berikutnya akan menguraikan kernel barunya dengan cara yang sama. Release build ini terpisah per kernel dengan tag latest-hg680p-$sumber_kernel-${kernel%.y}: build kernel lain tidak menghapus/mengganti Release ini, hanya build sukses dengan sumber+cabang kernel yang sama yang mengganti isinya. Jadi image ophub, Flippy, dan cabang lain bisa tersimpan berdampingan untuk dibandingkan."
   echo
   echo "## Update / isi"
   echo
