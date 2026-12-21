@@ -1,22 +1,10 @@
 #!/usr/bin/env python3
-"""Cek kernel upstream sebelum packaging HG680P.
-
-Sumber kernel yang didukung:
-- ophub  -> Release ophub/kernel tag kernel_stable (bawaan)
-- flippy -> Release ophub/kernel tag kernel_flippy (kernel seri Flippy)
-
-Memastikan asset kernel cabang terpilih (mis. 6.12.y) benar-benar ada
-di upstream dan mencatat nama file + SHA256 (digest dari GitHub) ke
-log build. Action packaging mengunduh kernel-nya sendiri; cek ini
-gagal jelas sebelum packaging bila asset tidak ada, dan SHA256 yang
-tercatat adalah digest upstream saat build dimulai.
-"""
+"""Cek asset kernel upstream (ophub kernel_stable / flippy kernel_flippy) ada
+sebelum packaging; catat nama file + SHA256 ke log, tidak ada = gagal jelas."""
 import argparse, json, sys, urllib.request
 
 TAG = {"ophub": "kernel_stable", "flippy": "kernel_flippy"}
-# Cabang yang benar-benar ada sebagai asset di kedua Release upstream
-# (dicek 2026-12-21: kernel_stable dan kernel_flippy sama-sama punya
-# 6.18/6.12/6.6/6.1/5.15/5.10/5.4). Bawaan workflow tetap 6.12.y.
+# Cabang yang ada sebagai asset di kedua Release upstream; bawaan 6.12.y.
 CABANG = ("6.18.y", "6.12.y", "6.6.y", "6.1.y", "5.15.y", "5.10.y", "5.4.y")
 
 

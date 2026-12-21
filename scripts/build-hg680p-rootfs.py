@@ -1,26 +1,7 @@
 #!/usr/bin/env python3
-"""Minta rootfs targz ke ASU resmi OpenWrt lalu unduh hasilnya.
-
-Pilihan build sama dengan workflow dan builder DzaWrt: WiFi
-internal, aplikasi Nikki/OpenClash/Tomato/AdGuard Home,
-panel DzaWrt, JarvisWrt, Optimasi Starlink,
-dan manajer modem
-(wwand atau ModemManager, tidak pernah dua-duanya). modemdata
-selalu ikut pada cabang 25. Pilihan benar-benar dihormati:
-WiFi mati berarti tanpa package WiFi dan tanpa patch wifi-on,
-aplikasi mati berarti tidak ditanam, dan package DzaWrt mati
-berarti release package tidak diunduh. Nikki/OpenClash tersedia .apk cabang 25 dan .ipk upstream
-cabang 24; wwand hanya .apk cabang 25 dan memilihnya pada
-24 gagal jelas di sini, sebelum ASU dihubungi. Versi yang
-didukung hanya 24.10.8 dan 25.12.6. Mode --dry-run mencetak rencana
-JSON tanpa jaringan.
-
-Catatan kegagalan run pertama (2026-12-20): ASU selesai membangun,
-tetapi unduhan dari /store/ ditolak HTTP 403 karena urllib bawaan
-Python tidak mengirim User-Agent. Semua permintaan di sini wajib
-membawa User-Agent DzaWrt-Builder, unduhan dicoba ulang beberapa
-kali, dan SHA256 hasil unduhan diverifikasi terhadap laporan ASU.
-"""
+"""Minta rootfs targz ke ASU resmi lalu unduh hasilnya. Hanya 24.10.8/25.12.6;
+wwand khusus 25, modemdata selalu ikut di 25, pilihan mati tidak ditanam.
+Wajib User-Agent (tanpa itu unduhan kena 403), SHA256 diverifikasi."""
 import argparse, hashlib, json, pathlib, subprocess, sys, time
 import urllib.error, urllib.request
 

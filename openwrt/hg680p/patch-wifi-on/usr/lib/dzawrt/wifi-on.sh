@@ -1,20 +1,6 @@
 #!/bin/sh
-# Patch wifi-on DzaWrt: AP internal aktif sendiri habis flash.
-#
-# Ditulis sendiri untuk builder DzaWrt. Cara kerja:
-# 1. Bila konfigurasi wireless belum ada, minta OpenWrt membuatnya
-#    (wifi config) supaya radio yang baru terdeteksi ikut tercatat.
-# 2. Semua radio yang terdeteksi diaktifkan. Interface mode AP
-#    diaktifkan dengan SSID DzaWrt di jaringan lan. Radio tanpa
-#    interface AP dibuatkan satu. Interface mode sta (klien WiFi
-#    untuk WAN) tidak diubah sama sekali.
-# 3. Aman bila radio belum/tidak ada: script berhenti tanpa error
-#    dan memasang pemicu hotplug, jadi saat radio muncul belakangan
-#    (driver varian mana pun selesai dimuat) AP tetap diaktifkan.
-# 4. Sekali berhasil, penanda dibuat dan pemicu hotplug dicabut,
-#    supaya WiFi yang sengaja dimatikan pengguna tidak dinyalakan
-#    lagi oleh patch ini.
-#
+# Patch wifi-on DzaWrt: AP internal (SSID DzaWrt, lan) aktif sendiri habis flash; sta tidak diubah.
+# Radio belum ada: berhenti tanpa error + hotplug menunggu. Sekali berhasil, penanda mencegah nyala ulang.
 # Variabel DZAWRT_WIFI_* hanya untuk uji sandbox; di STB kosong.
 
 ROOT="${DZAWRT_WIFI_ROOT:-}"
@@ -47,9 +33,8 @@ finish_ok() {
     : > "$MARKER" 2>/dev/null || true
     rm -f "$HOTPLUG" 2>/dev/null || true
     log "AP DzaWrt aktif, patch selesai"
-    # Saat dipicu hotplug sesudah boot, muat ulang WiFi agar AP
-    # langsung mengudara. Di boot awal netifd membaca konfigurasi
-    # sendiri, jadi tidak perlu dan tidak boleh mengganggu boot.
+    # Hotplug sesudah boot: muat ulang WiFi agar AP langsung mengudara.
+    # Boot awal tidak perlu (netifd membaca konfigurasi sendiri).
     if [ "$1" = "hotplug" ]; then
         ( timeout 20 "$WIFI" reload >> "$LOG" 2>&1 ) &
     fi

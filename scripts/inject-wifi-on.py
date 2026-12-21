@@ -1,13 +1,6 @@
 #!/usr/bin/env python3
-"""Tanam patch wifi-on DzaWrt ke rootfs HG680P.
-
-Patch adalah folder berkas sesuai lokasi aslinya di rootfs
-(openwrt/hg680p/patch-wifi-on/), ditanam apa adanya. Sesudah
-penanaman, rootfs dibuka lagi sebagai gerbang sandbox: kedua
-berkas patch wajib ada, dapat dieksekusi, dan lulus uji sintaks
-shell. Bila gerbang gagal, build berhenti dengan pesan jelas
-daripada menerbitkan image tanpa patch.
-"""
+"""Tanam patch wifi-on ke rootfs; gerbang sandbox memeriksa berkas ada,
+executable, dan sintaks shell lulus. Gerbang gagal = build berhenti."""
 import io, pathlib, subprocess, sys, tarfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -16,16 +9,8 @@ REQUIRED = (
     'etc/uci-defaults/99-zz-dzawrt-wifi-on',
     'usr/lib/dzawrt/wifi-on.sh',
 )
-# Autoload driver WiFi internal: kernel ophub/Flippy sama-sama punya
-# rtl8xxxu.ko (alias usb 0bda:f179 RTL8188FU pantat putih) + cfg80211/
-# mac80211, tetapi rootfs ASU tidak membawa kmod-rtl8xxxu sehingga tidak
-# ada entri etc/modules.d yang memuatnya; packaging ophub hanya menulis
-# modules.d/rtl8188fu (modul vendor yang tidak ada di tarball kernel).
-# Akibatnya phy tidak muncul dan menu Wireless LuCI hilang (terbukti di
-# Flippy 6.12.123, 2026-12-21). Entri ini meniru packaging Space lama
-# yang terbukti di hardware: rfkill dulu, lalu cfg80211/mac80211,
-# lalu rtl8xxxu. Modul 8189fs/8189es (pantat hitam) tidak ada di
-# tarball kernel ophub/Flippy, jadi varian itu belum didukung di sini.
+# Autoload rtl8xxxu (RTL8188FU putih): tanpa entri modules.d ini phy/menu Wireless hilang.
+# Modul 8189 (hitam) tidak ada di tarball kernel, belum didukung.
 MODULES_D = {
     'etc/modules.d/10-cfg80211': ('rfkill', 'cfg80211', 'mac80211'),
     'etc/modules.d/20-usb-wifi': ('rtl8xxxu',),

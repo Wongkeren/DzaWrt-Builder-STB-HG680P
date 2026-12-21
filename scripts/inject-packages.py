@@ -1,28 +1,7 @@
 #!/usr/bin/env python3
-"""Tanam package DzaWrt terbaru ke rootfs HG680P.
-
-Builder STB terhubung ke Builder Package: saat build, script ini
-mengambil release package per versi OpenWrt yang sama dari repo
-Builder Package (tag latest-package-<versi>), memilih format yang
-cocok (.ipk untuk 24.10.8, .apk untuk 25.12.6), memverifikasi
-SHA256 terhadap SHA256SUMS.txt release, lalu menanam file package ke
-rootfs di /root/dzawrt-packages/ beserta skrip first-boot
-/etc/uci-defaults/99-zz-dzawrt-packages yang memasangnya offline
-saat boot pertama (dependensi sudah ikut di packages.txt rootfs).
-
-Pilihan package diatur lewat --pilih panel_dzawrt,jarviswrt,
-optimasi_starlink atau env DZAWRT_PILIH_PACKAGE
-dengan isi sama (panel_dzawrt = dzawrt, jarviswrt = jarviswrt,
-optimasi_starlink = optimasi-starlink + luci-app-optimasi-starlink).
-Tanpa --pilih/env, semuanya ditanam (perilaku lama). Semua mati
-(--pilih kosong) berarti
-release tidak diunduh sama sekali dan tanam lama dibuang.
-
-Bila release package belum ada, build STB tetap lanjut dengan
-peringatan jelas di log, tanpa package tertanam. Set
-DZAWRT_PACKAGES=wajib untuk menggagalkan build dalam keadaan itu,
-atau DZAWRT_PACKAGES=off untuk mematikan penanaman.
-"""
+"""Tanam package DzaWrt terbaru (release Builder Package per versi) ke rootfs, dipasang offline saat boot pertama.
+.ipk 24.10.8 / .apk 25.12.6, SHA256 diverifikasi; pilihan lewat --pilih/env DZAWRT_PILIH_PACKAGE.
+Release belum ada: build lanjut dengan peringatan (DZAWRT_PACKAGES=wajib menggagalkan, =off mematikan)."""
 import hashlib, io, json, os, pathlib, re, sys, tarfile, tempfile
 import urllib.error, urllib.request
 
@@ -50,10 +29,7 @@ def wanted_for(pilih):
 
 
 def parse_pilih(argv):
-    """Ambil --pilih a,b,c dari argv; kembalikan (pilih, sisa argv).
-
-    pilih None bila tidak disebut, [] bila disebut kosong.
-    """
+    """Ambil --pilih a,b,c; pilih None bila tak disebut, [] bila kosong."""
     pilih, rest, i = None, [], 0
     while i < len(argv):
         arg = argv[i]
@@ -72,16 +48,9 @@ def parse_pilih(argv):
     return pilih, rest
 
 INSTALL_SCRIPT = '''#!/bin/sh
-# Pasang package DzaWrt tertanam (offline, dependensi sudah di rootfs).
-# Satu-satu per berkas: satu package gagal tidak menggagalkan yang lain.
-# Sesudah pasang: cache LuCI dibersihkan dan rpcd/uhttpd di-restart agar
-# objek ubus (mis. optimasi-starlink) terdaftar;
-# tanpa itu LuCI tampil
-# RPCError "Object not found" (terbukti Flippy 2026-12-21: postinst
-# rpcd restart berjalan saat rpcd belum hidup di boot pertama).
-# Gagal pasang/verifikasi -> exit 1, berkas uci-defaults ini TIDAK
-# dihapus sistem dan dicoba lagi boot berikutnya (dulu selalu exit 0,
-# kegagalan hilang diam-diam dan tidak pernah dicoba ulang).
+# Pasang package DzaWrt tertanam satu-satu (offline); satu gagal tidak menggagalkan yang lain.
+# Sesudah pasang restart rpcd/uhttpd agar objek ubus terdaftar (tanpa itu LuCI RPCError).
+# Gagal -> exit 1 agar uci-defaults ini dicoba lagi boot berikutnya.
 LOG=/root/dzawrt-packages/install.log
 mkdir -p /root/dzawrt-packages
 rc=0

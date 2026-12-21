@@ -1,11 +1,6 @@
 #!/usr/bin/env python3
-"""Gerbang verifikasi boot image HG680P sebelum Release.
-
-Membaca partisi boot FAT32 langsung dari file .img (tanpa mount):
-zImage, uInitrd, DTB p212, uEnv.txt, extlinux.conf wajib ada dan
-konfigurasi boot wajib menunjuk DTB p212 + root=UUID. Gagal = exit 1,
-build berhenti sebelum Release terbit.
-"""
+"""Gerbang boot image HG680P sebelum Release: baca partisi FAT32 dari .img tanpa mount.
+zImage/uInitrd/DTB p212/uEnv/extlinux wajib ada, menunjuk p212 + root=UUID; gagal = exit 1."""
 import re
 import struct
 import sys

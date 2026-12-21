@@ -27,7 +27,6 @@ for Z in $(uci show firewall | grep "=zone" | cut -d. -f2 | cut -d= -f1); do
   fi
 done
 uci commit firewall
-# AP internal diaktifkan patch wifi-on DzaWrt
-# (/etc/uci-defaults/99-zz-dzawrt-wifi-on), yang berjalan sesudah
-# konfigurasi wireless terbentuk dan aman bila radio belum ada.
+# AP internal diaktifkan patch wifi-on (99-zz-dzawrt-wifi-on) sesudah
+# konfigurasi wireless terbentuk; aman bila radio belum ada.
 exit 0
