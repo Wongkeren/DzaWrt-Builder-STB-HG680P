@@ -107,6 +107,18 @@ if [ "$found" -eq 0 ]; then
     exit 1
 fi
 
+# Nama file download dibedakan per sumber+cabang kernel agar hasil
+# ophub dan Flippy tidak sama namanya sesudah diunduh.
+cabang="${kernel%.y}"
+for f in dist/*.img.gz; do
+  base="$(basename "$f")"
+  kver="$(printf '%s' "$base" | sed -n 's/.*[-_]k\([0-9][0-9.]*[0-9]\).*/\1/p')"
+  [ -n "$kver" ] || kver="$cabang"
+  tanggal="$(printf '%s' "$base" | sed -n 's/.*_\(20[0-9][0-9]\.[0-9][0-9]\.[0-9][0-9]\).*/\1/p')"
+  [ -n "$tanggal" ] || tanggal="$(date -u '+%Y.%m.%d')"
+  baru="dzawrt-hg680p-openwrt-${version}-${sumber_kernel}-k${kver}-${tanggal}.img.gz"
+  [ "$base" = "$baru" ] || mv -v "$f" "dist/$baru"
+done
 ls -lh dist
 for f in dist/*.img.gz; do gzip -t "$f"; done
 (cd dist && sha256sum *.img.gz > SHA256SUMS.txt)
@@ -114,7 +126,7 @@ for f in dist/*.img.gz; do gzip -t "$f"; done
 # bila polanya tidak ketemu cukup sebut cabangnya.
 kernel_versi=""
 for f in dist/*.img.gz; do
-  v="$(basename "$f" | sed -n 's/.*_k\([0-9][0-9.]*[0-9]\).*/\1/p')"
+  v="$(basename "$f" | sed -n 's/.*[-_]k\([0-9][0-9.]*[0-9]\).*/\1/p')"
   [ -n "$v" ] && kernel_versi="$v"
 done
 [ -n "$kernel_versi" ] || kernel_versi="$kernel (versi persis lihat nama file image dan log Cek kernel upstream)"
