@@ -5,7 +5,8 @@ Rootfs OpenWrt armsr/armv8 dari ASU resmi, lalu dipaketkan ophub untuk HG680P S9
 Rootfs saja bukan image flash. Image final tetap perlu uji boot/WiFi/modem di perangkat asli.
 
 Pilihan workflow (versi/partisi/kernel/WiFi internal/aplikasi
-Nikki/OpenClash/Tomato/AdGuard Home/dzaparental/panel
-DzaWrt/JarvisWrt/manajer modem wwand-atau-ModemManager, modemdata
+Nikki/OpenClash/Tomato/AdGuard Home/panel
+DzaWrt/JarvisWrt/Optimasi Starlink/manajer modem
+wwand-atau-ModemManager, modemdata
 selalu ikut cabang 25) dihormati `scripts/build-hg680p-rootfs.py`;
 lihat README utama untuk tabel pilihan, syarat, dan langkah pasang.
