@@ -296,7 +296,7 @@ def main():
         pilihan = ('wifi_internal=false nikki=true openclash=false '
                    'tomato=true adguard=false dzaparental=true '
                    'panel_dzawrt=false jarviswrt=true '
-                   'manajer_modem=modemmanager')
+                   'optimasi_starlink=true manajer_modem=modemmanager')
         proc = subprocess.run(
             ['bash', str(ROOT / 'scripts/collect-image.sh'),
              '25.12.6', '6.12.y', '2048', pilihan],
@@ -306,7 +306,8 @@ def main():
         for text in ('OpenWrt 25.12.6', 'kernel ophub 6.12.y',
                      'partisi rootfs 2048 MiB', pilihan,
                      'WiFi internal: tidak', 'Nikki', 'Tomato',
-                     'dzaparental', 'JarvisWrt', 'ModemManager',
+                     'dzaparental', 'JarvisWrt', 'Optimasi-Starlink',
+                     'Optimasi Starlink=ya', 'ModemManager',
                      'modemdata: ya', '## Update / isi',
                      '## Syarat dan langkah pasang (step by step)',
                      '## Kelemahan / belum teruji',
