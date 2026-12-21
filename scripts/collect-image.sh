@@ -144,6 +144,7 @@ done
   echo "- WiFi internal: $(ya_tidak "$wifi_internal")$([ "$wifi_internal" = "true" ] && echo ' (AP DzaWrt aktif sendiri habis flash)' || echo ' (tanpa package WiFi dan tanpa patch wifi-on)')."
   echo "- Aplikasi terpilih:$aplikasi."
   echo "- Manajer modem: $manajer_teks. Hanya satu manajer modem, tidak pernah dua-duanya."
+  echo "- Modem 4G/5G USB: modeswitch, QMI/MBIM/NCM/Huawei-NCM/CDC-Ether/RNDIS/subset/EEM/Sierra/HSO, serial/ACM, uqmi/umbim, luci-proto-qmi/mbim/ncm, MHI PCIe tertanam. Adapter mandiri LAN-to-LAN: colok lewat adapter USB-LAN, tether_eth1 DHCP metric 20 zona wan; tethering HP USB tether_usb0 DHCP. Driver akhir mengikuti kernel terpilih; belum teruji di semua modem/adapter asli."
   echo "- modemdata: $modemdata."
   echo "- Login pertama LuCI http://192.168.1.1 user \`root\` password \`root\` — wajib langsung ganti password root."
   echo
