@@ -79,6 +79,11 @@ def main():
                 'ucode-mod-struct', 'ucode-mod-digest', 'kmod-rmnet'):
         assert pkg in pkgs, pkg
     assert 'modemmanager' not in pkgs and 'adguardhome' not in pkgs
+    # Tanpa duplikat/konflik: dnsmasq-full dan ip-full menang.
+    assert len(pkgs) == len(set(pkgs))
+    assert 'dnsmasq-full' in pkgs and 'dnsmasq' not in pkgs
+    assert 'ip-full' in pkgs
+    assert not {'ip-tiny', 'ip-bridge', 'ip'} & set(pkgs)
     print('PASS bawaan')
 
     # 2. WiFi mati: tanpa package WiFi dan tanpa patch wifi-on.
