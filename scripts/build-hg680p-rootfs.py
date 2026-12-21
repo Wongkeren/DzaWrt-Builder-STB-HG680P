@@ -36,6 +36,7 @@ APP_DEPS = {
     'tomato': ('kmod-tun',),
     'adguard': ('adguardhome', 'luci-app-adguardhome'),
     'optimasi_starlink': ('sqm-scripts', 'kmod-sched-cake'),
+    'jarviswrt': ('tailscale',),
 }
 APPS = ('nikki', 'openclash', 'tomato', 'adguard', 'dzaparental',
         'panel_dzawrt', 'jarviswrt', 'optimasi_starlink')

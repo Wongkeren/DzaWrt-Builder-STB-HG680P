@@ -188,7 +188,7 @@ done
   echo "4. Sambungkan kabel LAN, buka http://192.168.1.1, login user \`root\` password \`root\`."
   echo "5. Wajib langsung ganti password root di LuCI → System → Administration sebelum perangkat dipakai."
   echo "6. Cek internet/WiFi/modem sesuai pilihan build ini. Beres dan yakin, baru pertimbangkan eMMC. Gagal boot: cabut microSD, STB kembali semula."
-  [ "$jarviswrt" = "true" ] && echo "7. Remote jauh JarvisWrt wajib Tailscale: pasang di STB dan HP/PC, login akun sama, pakai alamat 100.x.x.x STB. Lokal di rumah tidak wajib Tailscale."
+  [ "$jarviswrt" = "true" ] && echo "7. Remote jauh JarvisWrt: package Tailscale sudah terpasang otomatis di STB (switch JarvisWrt tetap OFF); jalankan tailscale up di STB dan login akun sama di HP/PC, pakai alamat 100.x.x.x STB. Lokal di rumah tidak wajib Tailscale."
   echo
   echo "## Kelemahan / belum teruji"
   echo
