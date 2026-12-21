@@ -113,7 +113,12 @@ jobs:
             manajer_modem=${{ inputs.manajer_modem }}
         run: bash scripts/collect-image.sh '${{ inputs.version }}' '${{ inputs.kernel }}' '${{ inputs.partition_mib }}' "$PILIHAN"
       - uses: actions/upload-artifact@v4
-        with: {name: hg680p-latest, path: dist/*, retention-days: 7}
-      - name: Release terbaru saja
+        with: {name: hg680p-${{ inputs.sumber_kernel }}-${{ inputs.kernel }}, path: dist/*, retention-days: 7}
+      - name: Release per kernel (ophub/Flippy tidak saling mengganti)
         env: {GH_TOKEN: '${{ github.token }}'}
-        run: bash scripts/publish-latest.sh latest-hg680p 'HG680P Terbaru' dist/notes.md hg680p- dist/*.img.gz dist/SHA256SUMS.txt
+        run: |
+          cabang='${{ inputs.kernel }}'
+          cabang="${cabang%.y}"
+          tag="latest-hg680p-${{ inputs.sumber_kernel }}-${cabang}"
+          judul="HG680P ${{ inputs.sumber_kernel }} ${{ inputs.kernel }} Terbaru"
+          bash scripts/publish-latest.sh "$tag" "$judul" dist/notes.md "hg680p-${{ inputs.sumber_kernel }}-" dist/*.img.gz dist/SHA256SUMS.txt
