@@ -1,0 +1,16 @@
+#!/bin/sh
+# DzaWrt - jalankan auto-fix path wwand saat perangkat USB/WWAN baru muncul.
+[ "$ACTION" = "add" ] || exit 0
+
+# Hanya event yang berasal dari perangkat USB.
+case "$DEVPATH" in
+    *usb*) ;;
+    *) exit 0 ;;
+esac
+
+[ -x /usr/sbin/dzawrt-wwan-autofix ] || exit 0
+
+# Latar belakang: hotplug tidak boleh menunggu. Penundaan & penguncian
+# (anti-duplikat) ditangani oleh worker.
+/usr/sbin/dzawrt-wwan-autofix --hotplug >/dev/null 2>&1 &
+exit 0

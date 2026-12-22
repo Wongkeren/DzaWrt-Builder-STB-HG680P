@@ -1,0 +1,257 @@
+#!/bin/sh
+#
+# DzaWrt - WWAN USB Path Auto-Fix (worker)
+# Mode: manual (default) | --hotplug | --boot
+# Tidak mengubah protokol, APN, driver, atau paket.
+# Hanya membuang entri usb-mode.json yang bentrok.
+#
+
+case "$1" in
+    --hotplug) MODE="hotplug" ;;
+    --boot)    MODE="boot" ;;
+    *)         MODE="manual" ;;
+esac
+
+LOGDIR="/root/.dzawrt-files/wwan"
+mkdir -p "$LOGDIR" 2>/dev/null
+LOG="$LOGDIR/autofix.log"
+TROUBLE=0
+LOCKDIR="/var/run/dzawrt-wwan-autofix.lock"
+NETWORK_CONFIG="/etc/config/network"
+CANDIDATES="/tmp/dzawrt-wwan-candidates.$$"
+PENDING="/var/run/dzawrt-wwan-autofix.pending"
+RELOAD_FLAG="/tmp/dzawrt-wwan-reload.pending"
+
+log()
+{
+    echo "$(date '+%F %T') [$MODE] $*" >> "$LOG"
+    logger -t dzawrt-wwan "$*" 2>/dev/null
+    [ "$MODE" = "manual" ] && echo "$*"
+    return 0
+}
+
+# Jaga ukuran log (disimpan di flash).
+if [ -f "$LOG" ] && [ "$(wc -l < "$LOG")" -gt 300 ]; then
+    tail -n 100 "$LOG" > "$LOG.tmp" && mv "$LOG.tmp" "$LOG"
+fi
+
+# Kunci: hanya satu instance. Event hotplug yang datang beruntun
+# (satu modem memicu banyak event) ditandai lalu dicek ulang sekali.
+if ! mkdir "$LOCKDIR" 2>/dev/null; then
+    # Beri waktu pemilik kunci menulis PID-nya.
+    [ -s "$LOCKDIR/pid" ] || sleep 1
+    OLDPID="$(cat "$LOCKDIR/pid" 2>/dev/null)"
+    if [ -n "$OLDPID" ] && kill -0 "$OLDPID" 2>/dev/null; then
+        [ "$MODE" = "hotplug" ] && : > "$PENDING"
+        [ "$MODE" = "manual" ] && echo "Sedang berjalan (PID $OLDPID)."
+        exit 0
+    fi
+    rm -rf "$LOCKDIR"
+    mkdir "$LOCKDIR" 2>/dev/null || exit 0
+fi
+echo $$ > "$LOCKDIR/pid"
+
+cleanup()
+{
+    RC_EXIT=$?
+    # Simpan diagnosa otomatis saat gagal, maksimal sekali per 10 menit.
+    if [ "$KILLED" != "1" ] && { [ "$RC_EXIT" != "0" ] || [ "$TROUBLE" = "1" ]; }; then
+        NOW="$(date +%s)"
+        LAST="$(cat /tmp/dzawrt-wwan-diag.last 2>/dev/null)"
+        if [ $((NOW - ${LAST:-0})) -ge 600 ] && [ -x /usr/sbin/dzawrt-wwan-tool ]; then
+            echo "$NOW" > /tmp/dzawrt-wwan-diag.last
+            /usr/sbin/dzawrt-wwan-tool diag auto >/dev/null 2>&1 \
+                && log "Diagnosa disimpan: $LOGDIR/diag-auto.txt"
+        fi
+    fi
+    rm -rf "$LOCKDIR" "$CANDIDATES"
+    # Ada event baru selagi berjalan: cek sekali lagi.
+    if [ -f "$PENDING" ]; then
+        rm -f "$PENDING"
+        "$0" --hotplug >/dev/null 2>&1 &
+    fi
+}
+trap 'KILLED=1; exit 1' INT TERM
+trap cleanup 0
+
+# Bersihkan entri usb-modeswitch (bisa kembali setelah update paket / sysupgrade).
+if [ -x /usr/sbin/dzawrt-wwan-usbmode ]; then
+    MSW_OUT="$(/usr/sbin/dzawrt-wwan-usbmode 2>&1)"
+    [ -n "$MSW_OUT" ] && log "$MSW_OUT"
+fi
+
+# Beri waktu modem selesai enumerasi / sistem selesai boot.
+case "$MODE" in
+    hotplug) sleep 10 ;;
+    boot)    sleep 25 ;;
+esac
+rm -f "$PENDING"
+
+[ -x /etc/init.d/wwand ] || { log "Layanan wwand tidak terpasang; dilewati."; exit 0; }
+command -v readlink >/dev/null 2>&1 || { log "readlink tidak tersedia."; exit 1; }
+
+# ---- Section wwand_modem (harus tepat satu) ----
+MODEM_SECTIONS="$(uci -q show network | sed -n 's/^network\.\([^=]*\)=wwand_modem$/\1/p')"
+SECTION_COUNT="$(printf '%s\n' "$MODEM_SECTIONS" | sed '/^$/d' | wc -l | tr -d ' ')"
+
+if [ "$SECTION_COUNT" != "1" ]; then
+    log "Section wwand_modem ditemukan: ${SECTION_COUNT:-0} (harus tepat 1); tidak mengubah apa pun."
+    exit 1
+fi
+
+SECTION="$(printf '%s\n' "$MODEM_SECTIONS" | sed -n '1p')"
+UCI_OPTION="network.${SECTION}.path"
+OLD_PATH="$(uci -q get "$UCI_OPTION")"
+
+# ---- Deteksi USB path modem ----
+add_candidate()
+{
+    DEV_PATH="$1"
+    [ -n "$DEV_PATH" ] || return 0
+    [ -e "$DEV_PATH" ] || return 0
+
+    REAL_PATH="$(readlink -f "$DEV_PATH" 2>/dev/null)"
+    [ -n "$REAL_PATH" ] || return 0
+
+    P="$REAL_PATH"
+    while [ "$P" != "/" ] && [ -n "$P" ]; do
+        if [ -r "$P/idVendor" ] && [ -r "$P/idProduct" ]; then
+            VID="$(cat "$P/idVendor" 2>/dev/null)"
+            PID="$(cat "$P/idProduct" 2>/dev/null)"
+
+            case "$VID:$PID" in
+                0000:0000|"":*) return 0 ;;
+            esac
+
+            case "$P" in
+                /sys/devices/*) USB_PATH="${P#/sys/devices/}" ;;
+                *) return 0 ;;
+            esac
+
+            if ! grep -F -x "$USB_PATH" "$CANDIDATES" >/dev/null 2>&1; then
+                echo "$USB_PATH" >> "$CANDIDATES"
+                log "Ditemukan USB modem VID:PID=$VID:$PID path=$USB_PATH"
+            fi
+            return 0
+        fi
+        P="${P%/*}"
+        [ -n "$P" ] || P="/"
+    done
+    return 0
+}
+
+# Return: 0 = tepat satu modem (NEW_PATH terisi), 1 = tidak ada, 2 = lebih dari satu
+detect_path()
+{
+    : > "$CANDIDATES"
+
+    for DEV in /sys/class/usbmisc/cdc-wdm*; do
+        [ -e "$DEV" ] || continue
+        add_candidate "$DEV/device"
+    done
+
+    if [ ! -s "$CANDIDATES" ]; then
+        for NET in /sys/class/net/*; do
+            [ -e "$NET" ] || continue
+            [ "$(basename "$NET")" = "lo" ] && continue
+
+            NET_DEVICE="$(readlink -f "$NET/device" 2>/dev/null)"
+            [ -n "$NET_DEVICE" ] || continue
+
+            DRIVER=""
+            if [ -L "$NET_DEVICE/driver" ]; then
+                DRIVER="$(basename "$(readlink -f "$NET_DEVICE/driver" 2>/dev/null)")"
+            fi
+
+            case "$DRIVER" in
+                qmi_wwan|cdc_mbim|cdc_ncm|huawei_cdc_ncm)
+                    add_candidate "$NET/device"
+                    ;;
+            esac
+        done
+    fi
+
+    [ -s "$CANDIDATES" ] || return 1
+
+    COUNT="$(wc -l < "$CANDIDATES" | tr -d ' ')"
+    [ "$COUNT" -gt 1 ] && return 2
+
+    NEW_PATH="$(sed -n '1p' "$CANDIDATES")"
+    [ -n "$NEW_PATH" ] || return 1
+    return 0
+}
+
+# Mode otomatis mencoba beberapa kali (modem kadang lambat muncul).
+TRIES=1
+[ "$MODE" != "manual" ] && TRIES=4
+N=0
+RC=1
+while [ "$N" -lt "$TRIES" ]; do
+    detect_path
+    RC=$?
+    [ "$RC" -eq 0 ] && break
+    [ "$RC" -eq 2 ] && break
+    N=$((N + 1))
+    [ "$N" -lt "$TRIES" ] && sleep 10
+done
+
+case "$RC" in
+    1) log "Modem WWAN USB tidak ditemukan; konfigurasi tidak diubah."
+       TROUBLE=1
+       [ "$MODE" = "manual" ] && exit 1
+       exit 0 ;;
+    2) log "Lebih dari satu perangkat WWAN terdeteksi; dihentikan agar tidak salah pilih modem."
+       exit 1 ;;
+esac
+
+# ---- Bandingkan & perbarui ----
+if [ "$OLD_PATH" = "$NEW_PATH" ]; then
+    if [ ! -f "$RELOAD_FLAG" ]; then
+        log "Path sudah benar ($NEW_PATH); tidak ada perubahan."
+        exit 0
+    fi
+    log "Path sudah benar, tetapi reload sebelumnya gagal; mencoba lagi."
+else
+    # uci commit akan ikut menyimpan perubahan lain yang belum di-commit.
+    if [ -n "$(uci -q changes network)" ]; then
+        log "Ada perubahan network yang belum di-commit (cek: uci changes network); dibatalkan."
+        exit 1
+    fi
+
+    log "Path berubah: '${OLD_PATH:-<kosong>}' -> '$NEW_PATH'"
+
+    cp "$NETWORK_CONFIG" /tmp/network-backup-wwand.last 2>/dev/null \
+        || { log "Gagal membuat backup konfigurasi; dibatalkan."; exit 1; }
+
+    uci set "$UCI_OPTION=$NEW_PATH" || { log "Gagal mengatur USB path."; exit 1; }
+    uci commit network            || { log "Gagal menyimpan konfigurasi network."; exit 1; }
+    log "USB path diperbarui (backup: /tmp/network-backup-wwand.last)."
+    : > "$RELOAD_FLAG"
+fi
+
+# ---- Reload wwand ----
+RELOADED=0
+if command -v ubus >/dev/null 2>&1 && ubus -t 15 call wwand reload '{}' >/dev/null 2>&1; then
+    RELOADED=1
+    log "Reload wwand berhasil."
+else
+    log "Reload ubus gagal; mencoba restart layanan wwand..."
+    if /etc/init.d/wwand restart >/dev/null 2>&1; then
+        RELOADED=1
+        log "Restart wwand berhasil."
+    else
+        log "Reload dan restart wwand gagal."
+    fi
+fi
+
+[ "$RELOADED" = "1" ] && rm -f "$RELOAD_FLAG"
+
+if [ "$MODE" = "manual" ] && [ "$RELOADED" = "1" ]; then
+    sleep 5
+    echo "--- wwand status ---";  ubus call wwand status 2>&1
+    echo "--- modem list ---";    ubus call wwand modem_list 2>&1
+    echo "--- interface wwan0 ---"; ifstatus wwan0 2>&1
+fi
+
+[ "$RELOADED" = "1" ] && exit 0
+exit 1

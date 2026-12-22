@@ -1,0 +1,71 @@
+#!/bin/sh
+# Diagnosa wwand. Pakai: dzawrt-wwan-tool diag
+LOGDIR=/root/.dzawrt-files/wwan
+
+mask()
+{
+    sed -E -e "s/(\.(password|username|pincode|pin|key|private_key)=).*/\1'***'/" \
+           -e 's/[0-9]{14,22}/***/g'
+}
+section() { echo; echo "===== $* ====="; }
+
+do_diag()
+{
+    umask 077
+    mkdir -p "$LOGDIR" || { echo "GAGAL membuat $LOGDIR"; return 1; }
+    # "auto" = dipanggil worker saat gagal (satu file, ditimpa).
+    if [ "$1" = "auto" ]; then OUT="$LOGDIR/diag-auto.txt"
+    else OUT="$LOGDIR/diag-$(date '+%Y%m%d-%H%M%S').txt"; fi
+    {
+        section "Waktu"
+        date
+        section "Ruang penyimpanan"
+        df -h /overlay /tmp
+        section "Log auto-fix"
+        tail -n 60 "$LOGDIR/autofix.log"
+        section "Sistem"
+        cat /etc/openwrt_release 2>/dev/null
+        uname -r; uptime
+        section "Paket terkait"
+        if command -v apk >/dev/null 2>&1; then apk list --installed 2>/dev/null
+        else opkg list-installed 2>/dev/null; fi | grep -Ei 'wwand|qmi|mbim|ncm|usb-net|usb-serial|usb-modeswitch|modemmanager|uqmi|umbim'
+        section "Layanan wwand"
+        if [ -x /etc/init.d/wwand ]; then
+            /etc/init.d/wwand enabled && echo "boot: aktif" || echo "boot: TIDAK aktif"
+            pgrep -fl wwand || echo "proses wwand tidak terlihat"
+        else
+            echo "/etc/init.d/wwand TIDAK ADA"
+        fi
+        section "Konfigurasi network"
+        uci -q show network
+        section "Perangkat USB"
+        for D in /sys/bus/usb/devices/*; do
+            [ -r "$D/idVendor" ] || continue
+            echo "$(basename "$D") $(cat "$D/idVendor"):$(cat "$D/idProduct") $(cat "$D/product" 2>/dev/null)"
+            for I in "$D"/*:*; do
+                [ -e "$I/bInterfaceClass" ] || continue
+                DRV="-"; [ -L "$I/driver" ] && DRV="$(basename "$(readlink -f "$I/driver")")"
+                echo "    $(basename "$I") class=$(cat "$I/bInterfaceClass") driver=$DRV"
+            done
+        done
+        section "Node modem"
+        ls -l /dev/cdc-wdm* /dev/ttyUSB* /dev/ttyACM* 2>&1
+        ls /sys/class/net/
+        section "ubus"
+        ubus -t 10 call wwand status 2>&1
+        ubus -t 10 call wwand modem_list 2>&1
+        ubus list 'network.interface.*' 2>&1
+        section "Log"
+        logread 2>/dev/null | grep -Ei 'wwan|qmi|mbim|cdc|netifd' | tail -n 80
+        section "dmesg"
+        dmesg | grep -Ei 'usb|wwan|qmi|cdc' | tail -n 60
+    } 2>&1 | mask > "$OUT"
+    # Simpan hanya 3 diagnosa manual terbaru.
+    ls -1r "$LOGDIR"/diag-2*.txt 2>/dev/null | sed '1,3d' | while read -r OLD; do rm -f "$OLD"; done
+    [ "$1" = "auto" ] && return 0
+    cat "$OUT"
+    echo
+    echo "Tersimpan di $OUT (periksa dulu sebelum dibagikan)."
+}
+
+case "$1" in diag) do_diag "$2" ;; *) echo "Pakai: $0 diag"; exit 1 ;; esac

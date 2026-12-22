@@ -1,0 +1,8 @@
+#!/bin/sh /etc/rc.common
+# DzaWrt - cek & perbaiki path wwand saat boot.
+START=99
+
+start()
+{
+    /usr/sbin/dzawrt-wwan-autofix --boot >/dev/null 2>&1 &
+}
