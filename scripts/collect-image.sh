@@ -174,6 +174,7 @@ done
   echo "- $kernel_beda"
   echo "- Karakter cabang $kernel: $cabang_karakter."
   echo "- Status boot: $boot_status"
+  echo "- Nama kernel: akhiran pada uname -r (mis. -ophub) adalah versi kernel upstream sebenarnya dan terikat ke folder modul serta vermagic, jadi tidak diganti menjadi -dzawrt agar modul WiFi/modem dan sysupgrade tetap aman. Branding DzaWrt tampil pada nama file image, hostname Dza-Wrt, banner, SSID AP, panel, dan catatan Release ini."
   echo "- Rencana kernel berbeda: build ulang dengan sumber/cabang kernel lain menghasilkan image terpisah dengan rootfs dan pilihan aplikasi yang sama persis, jadi perbandingannya murni kernel. Catatan Release build berikutnya akan menguraikan kernel barunya dengan cara yang sama. Tiap run menerbitkan Release baru bertag unik per sumber+cabang kernel (hg680p-$sumber_kernel-${kernel%.y}-tanggal-run): build berikutnya tidak menghapus atau menimpa Release ini. Jadi image ophub, Flippy, cabang lain, dan hasil lama bisa tersimpan berdampingan untuk dibandingkan."
   echo
   echo "## Update / isi"
