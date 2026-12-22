@@ -71,8 +71,11 @@ done
 for f in $files; do
   found=1
   case "$f" in
-    *.apk) apk add --allow-untrusted "$f" ;;
-    *.ipk) opkg install "$f" ;;
+    # Timeout + stdin tertutup wajib: script ini jalan di uci-defaults
+    # (S10boot, sebelum network/LuCI). Install/postinst yang menggantung
+    # tanpa batas membuat boot pertama berhenti dan LAN/LuCI tidak naik.
+    *.apk) timeout 300 apk add --allow-untrusted "$f" </dev/null ;;
+    *.ipk) timeout 300 opkg install "$f" </dev/null ;;
   esac
   st=$?
   echo "pasang $f rc=$st"
@@ -105,18 +108,18 @@ rm -rf /tmp/luci-modulecache
 # rpcd cukup reload/SIGHUP, JANGAN restart (mematikan ubus/sesi).
 # Di uci-defaults rpcd biasanya belum jalan; ia memindai plugin
 # saat start sesudahnya. Verifikasi objek hanya bila rpcd hidup.
-/etc/init.d/rpcd reload 2>/dev/null
+pidof rpcd >/dev/null 2>&1 && timeout 10 /etc/init.d/rpcd reload </dev/null 2>/dev/null
 for f in /root/dzawrt-packages/luci-app-optimasi-starlink*; do
   [ -f "$f" ] || continue
   if pidof rpcd >/dev/null 2>&1 && \
-     ! ubus list optimasi-starlink >/dev/null 2>&1; then
+     ! timeout 5 ubus list optimasi-starlink </dev/null >/dev/null 2>&1; then
     for p in $(pidof rpcd 2>/dev/null); do kill -HUP "$p" 2>/dev/null; done
     sleep 1
-    ubus list optimasi-starlink >/dev/null 2>&1 || {
+    timeout 5 ubus list optimasi-starlink </dev/null >/dev/null 2>&1 || {
       echo "VERIFIKASI GAGAL: objek ubus optimasi-starlink"; rc=1; }
   fi
 done
-/etc/init.d/uhttpd reload 2>/dev/null
+pidof uhttpd >/dev/null 2>&1 && timeout 10 /etc/init.d/uhttpd reload </dev/null 2>/dev/null
 echo "== Selesai rc=$rc =="
 } >> "$LOG" 2>&1
 exit $rc
