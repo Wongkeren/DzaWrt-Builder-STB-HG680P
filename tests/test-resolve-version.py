@@ -18,4 +18,8 @@ with tempfile.TemporaryDirectory() as td:
     r = run({'DZAWRT_VERSION_SOURCES':'https://invalid.example/releases/'},'25.12','25.12.7')
     assert r.returncode!=0 and 'invalid.example' in r.stderr and 'DZAWRT_VERSION_SOURCES' in r.stderr
     print('PASS sumber-mati-gagal-jelas-ada-jalan-perbaikan')
+    f.write_text('<a href="25.12.6/">x</a>')
+    r = run({'DZAWRT_VERSION_LISTING_FILE':str(f),'DZAWRT_SKIP_VERIFY':'1'},'25.12','25.12.6')
+    assert r.returncode!=0 and '25.12.7' in r.stderr, r.stdout+r.stderr
+    print('PASS lantai-minimum-25.12.7')
 print('ALL PASS')

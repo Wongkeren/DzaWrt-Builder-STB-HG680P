@@ -4,6 +4,12 @@
 set -euo pipefail
 
 version="${1:-}"
+# Nama image/tag/notes wajib versi patch persis hasil deteksi (mis.
+# 25.12.7 / 25.12.8), bukan cabang polos 25.12.
+case "$version" in
+  24.10.*|25.12.*) ;;
+  *) echo "ERROR: versi '$version' bukan patch persis. Jalankan deteksi otomatis dulu (rootfs.tar.gz.version) lalu teruskan versi persisnya, mis. 25.12.7." >&2; exit 1 ;;
+esac
 kernel="${2:-}"
 partition_mib="${3:-}"
 pilihan="${4:-}"
@@ -147,11 +153,12 @@ for f in dist/*.img.gz; do
 done
 [ -n "$kernel_versi" ] || kernel_versi="$kernel (versi persis lihat nama file image dan log Cek kernel upstream)"
 {
-  echo "Download: https://github.com/${GITHUB_REPOSITORY:-Wongkeren/DzaWrt-Builder-STB-HG680P}/releases/tag/hg680p-$sumber_kernel-${kernel%.y}"
+  echo "Download: https://github.com/${GITHUB_REPOSITORY:-Wongkeren/DzaWrt-Builder-STB-HG680P}/releases/tag/hg680p-openwrt-$version-$sumber_kernel-${kernel%.y}"
   echo
   echo "## Hasil build"
   echo
   echo "- Image firmware STB HG680P (Amlogic S905X), OpenWrt $version, kernel $sumber_kernel $kernel, partisi rootfs $partition_mib MiB."
+  echo "- Versi OpenWrt persis hasil deteksi otomatis saat Run: $version (patch stabil terbaru resmi OpenWrt, sama seperti firmware-selector.openwrt.org; dropdown workflow statis menyebut patch terbaru saat file workflow ditulis, build ini memakai hasil deteksi $version). Tag Release dan nama file image menyebut $version."
   for f in dist/*.img.gz; do echo "- File: \`$(basename "$f")\` ($(du -h "$f" | cut -f1))"; done
   echo "- Tanggal build (UTC): $(date -u '+%Y-%m-%d %H:%M')"
   echo "- Pilihan workflow build ini: sumber_kernel=$sumber_kernel wifi_internal=$wifi_internal nikki=$nikki openclash=$openclash tomato=$tomato adguard=$adguard panel_dzawrt=$panel_dzawrt jarviswrt=$jarviswrt optimasi_starlink=$optimasi_starlink manajer_modem=$manajer_modem"
