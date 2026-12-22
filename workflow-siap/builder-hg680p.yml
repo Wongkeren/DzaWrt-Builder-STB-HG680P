@@ -69,6 +69,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Rootfs ASU resmi armsr/armv8
+        env: {GH_TOKEN: '${{ github.token }}'}
         run: >-
           python3 scripts/build-hg680p-rootfs.py
           --version '${{ inputs.version }}' --out rootfs.tar.gz
