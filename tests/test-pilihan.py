@@ -250,11 +250,14 @@ def main():
         names = tar_names(rootfs)
         assert 'root/dzawrt-apps/nikki-lama.apk' not in names
         assert 'root/dzawrt-apps/clash_meta' in names
-        assert 'etc/uci-defaults/99-zz-dzawrt-apps' in names
-        assert 'etc/uci-defaults/98-dzawrt-wwand' in names
+        assert 'usr/libexec/dzawrt-firstboot-apps' in names
+        assert 'etc/rc.d/S99dzawrt-firstboot-apps' in names
+        assert 'usr/libexec/dzawrt-firstboot-wwand' in names
+        assert 'etc/rc.d/S99dzawrt-firstboot-wwand' in names
+        assert 'etc/uci-defaults/99-zz-dzawrt-apps' not in names
         with tarfile.open(rootfs, 'r:gz') as tar:
             script = tar.extractfile(
-                'etc/uci-defaults/99-zz-dzawrt-apps').read().decode()
+                'usr/libexec/dzawrt-firstboot-apps').read().decode()
         assert '/etc/openclash/core/clash_meta' in script
         assert 'apk add --allow-untrusted' in script
         assert 'opkg install' in script

@@ -110,14 +110,14 @@ mkdir -p /root/dzawrt-apps
 echo "== Pasang aplikasi DzaWrt $(date) =="
 if ls /root/dzawrt-apps/*.apk >/dev/null 2>&1; then
   if command -v apk >/dev/null 2>&1; then
-    apk add --allow-untrusted /root/dzawrt-apps/*.apk
+    timeout 600 apk add --allow-untrusted /root/dzawrt-apps/*.apk </dev/null
   else
     echo "apk tidak ditemukan, .apk tertanam dilewati"
   fi
 fi
 if ls /root/dzawrt-apps/*.ipk >/dev/null 2>&1; then
   if command -v opkg >/dev/null 2>&1; then
-    opkg install /root/dzawrt-apps/*.ipk
+    timeout 600 opkg install /root/dzawrt-apps/*.ipk </dev/null
   else
     echo "opkg tidak ditemukan, .ipk tertanam dilewati"
   fi
@@ -133,11 +133,51 @@ echo "== Selesai =="
 exit 0
 '''
 
+# Installer jalan init S99 latar belakang sesudah network/LuCI,
+# BUKAN uci-defaults/S10boot (postinst menggantung di sana membuat
+# LAN/LuCI tidak naik). Gagal dicoba lagi boot berikutnya.
+INIT_APPS = """#!/bin/sh /etc/rc.common
+START=99
+STOP=10
+start() {
+  [ -f /root/dzawrt-apps/.installed ] && return 0
+  (
+    exec 9>/tmp/dzawrt-firstboot.lock
+    flock 9 2>/dev/null
+    [ -f /root/dzawrt-apps/.installed ] && exit 0
+    if timeout 900 /usr/libexec/dzawrt-firstboot-apps </dev/null; then
+      touch /root/dzawrt-apps/.installed
+    fi
+  ) </dev/null >/dev/null 2>&1 &
+  return 0
+}
+"""
+
+# Installer jalan init S99 latar belakang sesudah network/LuCI,
+# BUKAN uci-defaults/S10boot (postinst menggantung di sana membuat
+# LAN/LuCI tidak naik). Gagal dicoba lagi boot berikutnya.
+INIT_WWAND = """#!/bin/sh /etc/rc.common
+START=99
+STOP=10
+start() {
+  [ -f /root/wwand-packages/.installed ] && return 0
+  (
+    exec 9>/tmp/dzawrt-firstboot.lock
+    flock 9 2>/dev/null
+    [ -f /root/wwand-packages/.installed ] && exit 0
+    if timeout 900 /usr/libexec/dzawrt-firstboot-wwand </dev/null; then
+      touch /root/wwand-packages/.installed
+    fi
+  ) </dev/null >/dev/null 2>&1 &
+  return 0
+}
+"""
+
 WWAND_SCRIPT = '''#!/bin/sh
 # Pasang wwand tertanam offline saat boot pertama (cabang 25, .apk).
 LOG=/root/wwand-install.log
 if ls /root/wwand-packages/*.apk >/dev/null 2>&1; then
-  apk add --allow-untrusted /root/wwand-packages/*.apk >>"$LOG" 2>&1 && \\
+  timeout 600 apk add --allow-untrusted /root/wwand-packages/*.apk </dev/null >>"$LOG" 2>&1 && \\
     /etc/init.d/wwand enable >>"$LOG" 2>&1 && /etc/init.d/wwand start >>"$LOG" 2>&1
 fi
 exit 0
@@ -441,22 +481,38 @@ def plant(rootfs_path, files, wwand_files, mm_autofix=False):
             info.mode = 0o755 if name == 'clash_meta' else 0o644
             dst.addfile(info, io.BytesIO(data))
         if files:
-            script = APPS_SCRIPT.encode()
-            info = tarfile.TarInfo('etc/uci-defaults/99-zz-dzawrt-apps')
-            info.size = len(script)
-            info.mode = 0o755
-            dst.addfile(info, io.BytesIO(script))
+            for name, text in (
+                    ('usr/libexec/dzawrt-firstboot-apps', APPS_SCRIPT),
+                    ('etc/init.d/dzawrt-firstboot-apps', INIT_APPS)):
+                data = text.encode()
+                info = tarfile.TarInfo(name)
+                info.size = len(data)
+                info.mode = 0o755
+                dst.addfile(info, io.BytesIO(data))
+            info = tarfile.TarInfo('etc/rc.d/S99dzawrt-firstboot-apps')
+            info.type = tarfile.SYMTYPE
+            info.linkname = '../init.d/dzawrt-firstboot-apps'
+            info.mode = 0o777
+            dst.addfile(info)
         for name, data in sorted(wwand_files.items()):
             info = tarfile.TarInfo(f'root/wwand-packages/{name}')
             info.size = len(data)
             info.mode = 0o644
             dst.addfile(info, io.BytesIO(data))
         if wwand_files:
-            script = WWAND_SCRIPT.encode()
-            info = tarfile.TarInfo('etc/uci-defaults/98-dzawrt-wwand')
-            info.size = len(script)
-            info.mode = 0o755
-            dst.addfile(info, io.BytesIO(script))
+            for name, text in (
+                    ('usr/libexec/dzawrt-firstboot-wwand', WWAND_SCRIPT),
+                    ('etc/init.d/dzawrt-firstboot-wwand', INIT_WWAND)):
+                data = text.encode()
+                info = tarfile.TarInfo(name)
+                info.size = len(data)
+                info.mode = 0o755
+                dst.addfile(info, io.BytesIO(data))
+            info = tarfile.TarInfo('etc/rc.d/S99dzawrt-firstboot-wwand')
+            info.type = tarfile.SYMTYPE
+            info.linkname = '../init.d/dzawrt-firstboot-wwand'
+            info.mode = 0o777
+            dst.addfile(info)
             for rel in AUTOFIX_FILES:
                 data = (AUTOFIX_DIR / rel).read_bytes()
                 info = tarfile.TarInfo(rel)
