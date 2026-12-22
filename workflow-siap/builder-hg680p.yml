@@ -23,7 +23,7 @@ on:
         default: '6.12.y'
         options: ['6.18.y', '6.12.y', '6.6.y', '6.1.y', '5.15.y', '5.10.y', '5.4.y']
       wifi_internal:
-        description: WiFi internal pantat putih+hitam (AP DzaWrt aktif habis flash)
+        description: WiFi internal RTL8188FU + RTL8189ES/FS (AP DzaWrt aktif habis flash)
         type: boolean
         default: true
       nikki:
@@ -83,7 +83,7 @@ jobs:
           --manajer-modem '${{ inputs.manajer_modem }}'
       - name: Cek kernel upstream (SHA256 tercatat)
         run: python3 scripts/cek-kernel.py --sumber '${{ inputs.sumber_kernel }}' --kernel '${{ inputs.kernel }}'
-      - name: Compile driver WiFi pantat hitam 8189es/fs mengikuti kernel
+      - name: Build RTL8189ES/FS Wi-Fi drivers for the selected kernel
         if: ${{ inputs.wifi_internal }}
         run: |
           sudo apt-get update -qq

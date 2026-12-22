@@ -2,7 +2,7 @@
 """Tanam 8189es.ko + 8189fs.ko ke image hasil packaging.
 
 Packaging mengganti lib/modules di rootfs dengan modul kernel
-terpilih, jadi driver pantat hitam hasil compile
+terpilih, jadi driver RTL8189ES/FS hasil compile
 (scripts/build-8189.py) ditanam sesudah packaging, langsung ke
 partisi rootfs ext4 di dalam image .img.gz, memakai debugfs
 (e2fsprogs) tanpa mount dan tanpa sudo. Yang ditanam:
@@ -18,7 +18,7 @@ etc/modules.d/30-sdio-wifi (patch wifi-on), sesudah
 kedua .ko wajib ada di partisi rootfs, vermagic-nya wajib sama
 dengan manifest hasil compile, dan modules.dep/alias wajib
 menyebut keduanya. Gagal di sini menggagalkan build dengan pesan
-jelas, bukan menerbitkan image tanpa driver pantat hitam.
+jelas, bukan menerbitkan image tanpa driver RTL8189ES/FS.
 """
 import argparse, gzip, json, pathlib, re, shutil, struct, subprocess
 import sys, tempfile
