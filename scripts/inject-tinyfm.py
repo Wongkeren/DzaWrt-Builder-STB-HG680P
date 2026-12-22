@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """Tanam Tiny File Manager ke rootfs HG680P; dependensi php8 ikut rootfs ASU.
 Sesudah tanam gerbang sandbox memeriksa menu/init.d/config/index.php + symlink + rc.d.
-Login bawaan admin/admin dan user/12345 wajib diganti."""
+Daftar file root wajib tampil habis flash: root_path langsung '/.' (init.d,
+bukan lewat symlink rootfs; '/' saja dipangkas rtrim index.php jadi
+kosong), scandir tanpa gerbang is_readable, php.ini dipatch (memory_limit 16M, session.save_path
+/tmp, log error PHP). Login admin/admin wajib diganti."""
 import base64, io, pathlib, re, sys, tarfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -15,7 +18,9 @@ REQUIRED = (
     'www/tinyfilemanager/index.php',
 )
 PHP_INI = (('memory_limit', '16M'), ('post_max_size', '5G'),
-           ('upload_max_filesize', '2G'), ('max_file_uploads', '200'))
+           ('upload_max_filesize', '2G'), ('max_file_uploads', '200'),
+           ('session.save_path', '"/tmp"'), ('log_errors', 'On'),
+           ('error_log', '/tmp/php-error.log'))
 # Mode executable dipaksa: checkout Actions memberi 644 untuk semua
 # berkas, jadi mode tidak boleh bergantung berkas sumber.
 EXECUTABLE = (
@@ -54,6 +59,17 @@ def collect():
     missing = [n for n in REQUIRED if n not in files]
     if missing:
         sys.exit(f'TinyFM tidak lengkap, kurang: {missing}')
+    # Daftar kosong tanpa error: gerbang is_readable pada symlink rootfs
+    # bisa membuat objects kosong diam-diam di php-cgi. scandir langsung,
+    # kegagalan dicatat ke log PHP agar terlihat, bukan blank senyap.
+    _idx, _mode = files['www/tinyfilemanager/index.php']
+    _old = b"$objects = is_readable($path) ? scandir($path) : array();"
+    _new = (b"$objects = @scandir($path); if ($objects === false) { "
+            b"error_log('TinyFM scandir gagal: ' . $path); "
+            b"$objects = array(); }")
+    if _old not in _idx:
+        sys.exit('TinyFM index.php: baris scandir tidak ditemukan')
+    files['www/tinyfilemanager/index.php'] = (_idx.replace(_old, _new), _mode)
     return files
 
 
@@ -72,8 +88,11 @@ def inject(rootfs_path, files):
                 txt = src.extractfile(member).read().decode(
                     errors='replace')
                 for key, val in PHP_INI:
-                    txt = re.sub(rf'^({key}) *=.*$', rf'\1 = {val}',
-                                 txt, flags=re.M)
+                    if re.search(rf'^{re.escape(key)} *=', txt, flags=re.M):
+                        txt = re.sub(rf'^({re.escape(key)}) *=.*$',
+                                     rf'\1 = {val}', txt, flags=re.M)
+                    else:
+                        txt += f'{key} = {val}\n'
                 data = txt.encode()
                 info = tarfile.TarInfo(name)
                 info.size, info.mode = len(data), member.mode
@@ -112,6 +131,14 @@ def gate(rootfs_path):
         rc = members.get('etc/rc.d/S99tinyfilemanager')
         if rc is None or rc.linkname != '../init.d/tinyfilemanager':
             sys.exit('Gerbang TinyFM gagal: symlink rc.d salah')
+        idx = members.get('www/tinyfilemanager/index.php')
+        data = tar.extractfile(idx).read() if idx else b''
+        if b'TinyFM scandir gagal' not in data or b'is_readable($path)' in data:
+            sys.exit('Gerbang TinyFM gagal: fallback scandir tidak ada')
+        initm = members.get('etc/init.d/tinyfilemanager')
+        init = tar.extractfile(initm).read().decode() if initm else ''
+        if r"\1 '/.';" not in init:
+            sys.exit('Gerbang TinyFM gagal: root_path langsung /. tidak ada')
     print('Tiny File Manager tertanam (NAS > Tiny File Manager), '
           'gerbang sandbox lulus')
 
