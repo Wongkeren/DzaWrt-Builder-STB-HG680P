@@ -55,7 +55,7 @@ init_config() {
 		p \
 	}" "$WORKDIR/index.php" > "$1"
 
-	sed -Ei "s|(^\\\$root_path =)(.+)|\1 \\\$_SERVER['DOCUMENT_ROOT'].'/$HOMEPATH';|; \
+	sed -Ei "s|(^\\\$root_path =)(.+)|\1 '/.';|; \
 			 s|(^\\\$root_url =)(.+)|\1 '$HOMEPATH';|; \
 
 			 s|(^\\\$default_timezone =)(.+)|\1 '$(uci -q get system.@system[0].zonename)';| \
@@ -81,7 +81,8 @@ sed -Ei "/^\\\$readonly_users /,/\);/{/^ /d}" "$_conf" && sed -Ei "/^\\\$readonl
 sed -Ei "/^\\\$exclude_items /{s|array\(\);|array(\n);|}" "$_conf" && sed -Ei "/^\\\$exclude_items /a\ $exclude_items" "$_conf"
 sed -Ei "s|(^\\\$default_timezone =)(.+)|\1 '$(uci -q get system.@system[0].zonename)';|" "$_conf"
 if [ -n "$root_path" ]; then
-	sed -Ei "s|(^\\\$root_path =)(.+)|\1 \\\$_SERVER['DOCUMENT_ROOT'].'/${HOMEPATH}$root_path';|; \
+	[ "$root_path" = "/" ] && root_path="/."
+	sed -Ei "s|(^\\\$root_path =)(.+)|\1 '$root_path';|; \
 			 s|(^\\\$root_url =)(.+)|\1 '${HOMEPATH}$root_path';| \
 	" "$_conf"
 fi
