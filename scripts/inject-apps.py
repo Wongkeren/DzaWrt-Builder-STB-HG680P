@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Tanam aplikasi pilihan + modemdata + wwand ke rootfs, dipasang offline saat boot pertama.
 Unduhan SHA256 terpaku; vendor di repo teks base64 (*.apk.b64), di-decode + diverifikasi saat tanam.
-modemdata/wwand hanya .apk 25: modemdata dilewati di 24, wwand di 24 gagal jelas."""
+modemdata/wwand hanya .apk 25: modemdata dilewati di 24, wwand di 24
+otomatis beralih ke ModemManager beserta auto-fix-nya."""
 import argparse, base64, binascii, gzip, hashlib, io, json, pathlib
 import subprocess, sys, tarfile, urllib.request
 
@@ -243,17 +244,18 @@ def is25(version):
     return version.startswith('25.')
 
 
+def manajer_efektif(version, manajer_modem):
+    """wwand khusus cabang 25; di 24 otomatis beralih ke ModemManager."""
+    if not is25(version) and manajer_modem == 'wwand':
+        return 'modemmanager'
+    return manajer_modem
+
+
 def validate(version, nikki, openclash, manajer_modem):
-    """Versi didukung 24.10.8/25.12.6; wwand khusus cabang 25."""
+    """Versi didukung 24.10.8/25.12.6 saja."""
     if version not in ('24.10.8', '25.12.6'):
         sys.exit(f'Versi OpenWrt {version} tidak didukung. '
                  'Pilih 24.10.8 atau 25.12.6.')
-    if is25(version) or manajer_modem != 'wwand':
-        return
-    sys.exit('wwand hanya tersedia cabang 25 (.apk) dari feed '
-             f'resminya, tidak bisa untuk OpenWrt {version}. '
-             'Pilih manajer modem modemmanager, atau pakai 25.12.6. '
-             'Nikki/OpenClash tetap bisa di 24 lewat .ipk upstream.')
 
 
 def vendor_files(subdir):
@@ -328,7 +330,8 @@ def plan(version, nikki, openclash, tomato, manajer_modem):
         unduhan += [{'aplikasi': 'tomato', 'file': n, 'url': u, 'sha256': s}
                     for n, u, s in CATALOG[key]]
     modemdata = is25(version)
-    wwand = manajer_modem == 'wwand'
+    efektif = manajer_efektif(version, manajer_modem)
+    wwand = efektif == 'wwand'
     return {
         'version': version,
         'unduhan': unduhan,
@@ -341,11 +344,14 @@ def plan(version, nikki, openclash, tomato, manajer_modem):
         'wwand_file': [vendor_apk_name(p)
                        for p in vendor_files('wwand-packages')]
         if wwand else [],
+        'manajer_modem': efektif,
+        'manajer_modem_diminta': manajer_modem,
+        'manajer_modem_otomatis': efektif != manajer_modem,
         'wwan_autofix': wwand,
         'wwan_autofix_file': list(AUTOFIX_FILES) if wwand else [],
-        'mm_autofix': manajer_modem == 'modemmanager',
+        'mm_autofix': efektif == 'modemmanager',
         'mm_autofix_file': list(MM_AUTOFIX_FILES)
-        if manajer_modem == 'modemmanager' else [],
+        if efektif == 'modemmanager' else [],
     }
 
 
@@ -515,7 +521,7 @@ def main(argv=None):
         return 0
     files, wwand_files = collect(a.version, a.nikki, a.openclash,
                                  a.tomato, a.manajer_modem)
-    mm_autofix = a.manajer_modem == 'modemmanager'
+    mm_autofix = manajer_efektif(a.version, a.manajer_modem) == 'modemmanager'
     plant(a.rootfs, files, wwand_files, mm_autofix)
     gate(a.rootfs, files, wwand_files, mm_autofix)
     print(f'{len(files)} file aplikasi + {len(wwand_files)} file wwand '
