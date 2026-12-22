@@ -124,8 +124,8 @@ def main():
         assert pkg in plan['packages_asu'], pkg
     print('PASS aplikasi-terpilih-saja')
 
-    # 5. Cabang 24: Nikki/OpenClash .ipk upstream ikut, wwand
-    #    gagal jelas, modemdata dilewati.
+    # 5. Cabang 24: Nikki/OpenClash .ipk upstream ikut, pilihan
+    #    wwand otomatis ModemManager, modemdata dilewati.
     plan = dry_plan('--version', '24.10.8', '--nikki', 'true',
                     '--openclash', 'true', '--tomato', 'true',
                     '--manajer-modem', 'modemmanager')
@@ -137,10 +137,34 @@ def main():
     assert 'openwrt-24.10' in unduhan[0]['file']
     assert all(x['file'].endswith('.ipk') for x in unduhan
                if x['aplikasi'] in ('openclash', 'tomato'))
-    proc = run([sys.executable, str(BUILD), '--dry-run',
-                '--version', '24.10.8'])  # wwand bawaan
-    assert proc.returncode != 0 and 'wwand hanya' in proc.stderr
-    print('PASS ipk-24-wwand-25-saja')
+    # Pilihan wwand (bawaan) di 24: otomatis ModemManager + auto-fix
+    # ModemManager, tanpa wwand/auto-fix wwand, build tidak gagal.
+    plan = dry_plan('--version', '24.10.8')
+    assert plan['manajer_modem'] == 'modemmanager'
+    assert plan['manajer_modem_diminta'] == 'wwand'
+    assert plan['manajer_modem_otomatis'] is True
+    pkgs = plan['packages_asu']
+    assert 'modemmanager' in pkgs and 'luci-proto-modemmanager' in pkgs
+    assert 'kmod-rmnet' not in pkgs
+    tanam = plan['tanam_aplikasi']
+    assert tanam['manajer_modem'] == 'modemmanager'
+    assert tanam['manajer_modem_otomatis'] is True
+    assert tanam['wwand'] is False and tanam['wwand_file'] == []
+    assert tanam['wwan_autofix'] is False
+    assert tanam['mm_autofix'] is True and tanam['mm_autofix_file']
+    # 25 tetap sesuai pilihan, tanpa peralihan.
+    plan = dry_plan('--version', '25.12.6', '--manajer-modem', 'wwand')
+    assert plan['manajer_modem'] == 'wwand'
+    assert plan['manajer_modem_otomatis'] is False
+    assert plan['tanam_aplikasi']['wwan_autofix'] is True
+    assert plan['tanam_aplikasi']['mm_autofix'] is False
+    plan = dry_plan('--version', '25.12.6',
+                    '--manajer-modem', 'modemmanager')
+    assert plan['manajer_modem'] == 'modemmanager'
+    assert plan['manajer_modem_otomatis'] is False
+    assert plan['tanam_aplikasi']['mm_autofix'] is True
+    assert plan['tanam_aplikasi']['wwan_autofix'] is False
+    print('PASS ipk-24-wwand-otomatis-modemmanager')
 
     # 6. Filter package tertanam (unit select_assets + semua mati
     #    tanpa unduh release, tanam lama dibuang).

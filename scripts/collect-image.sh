@@ -40,8 +40,16 @@ case "$version" in
   25.*) modemdata="ya (selalu ikut, .apk cabang 25)" ;;
   *) modemdata="tidak (hanya .apk cabang 25, dilewati di $version)" ;;
 esac
+# wwand hanya cabang 25: pilihan wwand di 24 otomatis ModemManager.
+manajer_diminta="$manajer_modem"
+case "$version" in
+  25.*) ;;
+  *) [ "$manajer_modem" = "wwand" ] && manajer_modem=modemmanager ;;
+esac
 if [ "$manajer_modem" = "wwand" ]; then
   manajer_teks="wwand (tertanam, terpasang offline saat boot pertama, auto-fix USB path dan usb-mode cleaner aktif sendiri)"
+elif [ "$manajer_diminta" = "wwand" ]; then
+  manajer_teks="ModemManager (otomatis beralih dari pilihan wwand karena wwand hanya cabang 25 dan OpenWrt $version memakai ModemManager; package resmi ASU, auto-fix deteksi QMI/MBIM/NCM dan usb-mode cleaner aktif sendiri; PPP hanya cadangan terakhir)"
 else
   manajer_teks="ModemManager (package resmi ASU, auto-fix deteksi QMI/MBIM/NCM dan usb-mode cleaner aktif sendiri; PPP hanya cadangan terakhir)"
 fi
@@ -207,7 +215,7 @@ done
   echo "- Build berhasil dan SHA256 cocok bukan bukti boot: boot, WiFi internal, modem, dan tethering belum teruji di STB asli untuk image ini."
   [ "$wifi_internal" = "true" ] && echo "- WiFi varian RTL8189ES/FS: driver hasil compile builder mengikuti kernel terpilih (vermagic sama persis, autoload 30-sdio-wifi), tetapi belum teruji di STB varian RTL8189ES/FS asli, termasuk radio, AP, dan stabilitasnya. Uji microSD dulu; bila menu Wireless tidak muncul, laporkan sumber+cabang kernel dan logread/dmesg bagian 8189."
   echo "- Pemasangan aplikasi/package saat boot pertama: package DzaWrt dipasang satu-satu, diverifikasi, lalu rpcd/uhttpd dimulai ulang agar objek ubus package LuCI (mis. Optimasi Starlink) terdaftar (perbaikan RPCError Object not found 2026-12-21); gagal pasang dicoba lagi boot berikutnya. Hasil sesudah perbaikan belum teruji hardware; lognya di /root/dzawrt-apps/install.log dan /root/dzawrt-packages/install.log."
-  echo "- Nikki/OpenClash pada build ini memakai format sesuai versi $version (24 .ipk upstream, 25 .apk); modemdata dan wwand hanya cabang 25, pada 24 modemdata dilewati dan manajer modem ModemManager."
+  echo "- Nikki/OpenClash pada build ini memakai format sesuai versi $version (24 .ipk upstream, 25 .apk); modemdata dan wwand hanya cabang 25, pada 24 modemdata dilewati dan manajer modem ModemManager (pilihan wwand di 24 otomatis beralih ke ModemManager)."
   echo "- Password bawaan root/root hanya untuk login pertama, wajib diganti."
   echo
   echo "## SHA256"

@@ -55,7 +55,7 @@ on:
         type: boolean
         default: false
       manajer_modem:
-        description: Manajer modem (wwand hanya 25.12.6)
+        description: Manajer modem (wwand hanya 25.12.6; 24.10.8 otomatis ModemManager)
         type: choice
         default: 'wwand'
         options: ['wwand', 'modemmanager']

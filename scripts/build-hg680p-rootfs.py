@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Minta rootfs targz ke ASU resmi lalu unduh hasilnya. Hanya 24.10.8/25.12.6;
-wwand khusus 25, modemdata selalu ikut di 25, pilihan mati tidak ditanam.
+wwand khusus 25 (di 24 otomatis beralih ke ModemManager), modemdata selalu
+ikut di 25, pilihan mati tidak ditanam.
 Wajib User-Agent (tanpa itu unduhan kena 403), SHA256 diverifikasi."""
 import argparse, hashlib, json, pathlib, subprocess, sys, time
 import urllib.error, urllib.request
@@ -53,17 +54,24 @@ def parse_args(argv=None):
 
 
 def validate(a):
-    """Gagal jelas sebelum ASU: versi tak didukung / wwand di 24."""
+    """Versi tak didukung gagal jelas; wwand di 24 otomatis ModemManager.
+
+    Pilihan workflow bersifat statis, jadi wwand tetap bisa terpilih di
+    24.10.8. Daripada menggagalkan build, manajer efektif dialihkan ke
+    ModemManager (satu-satunya manajer modem di cabang 24) beserta
+    auto-fix-nya, sama seperti builder NanoPi R5S.
+    """
     if a.version not in ('24.10.8', '25.12.6'):
         sys.exit(f'Versi OpenWrt {a.version} tidak didukung. '
                  'Pilih 24.10.8 atau 25.12.6.')
-    if a.version.startswith('25.'):
-        return
-    if a.manajer_modem == 'wwand':
-        sys.exit('wwand hanya tersedia cabang 25 (.apk) dari feed '
-                 f'resminya, tidak bisa untuk OpenWrt {a.version}. '
-                 'Pilih manajer modem modemmanager, atau pakai 25.12.6. '
-                 'Nikki/OpenClash tetap bisa di 24 lewat .ipk upstream.')
+    a.manajer_modem_diminta = a.manajer_modem
+    a.manajer_modem_otomatis = (
+        not a.version.startswith('25.') and a.manajer_modem == 'wwand')
+    if a.manajer_modem_otomatis:
+        print(f'PERINGATAN: wwand hanya cabang 25; OpenWrt {a.version} '
+              'otomatis pakai modemmanager.', file=sys.stderr)
+        a.manajer_modem = 'modemmanager'
+    return a
 
 
 def asu_packages(a):
@@ -105,7 +113,7 @@ def apps_plan(a):
          '--dry-run', '--nikki', str(a.nikki).lower(),
          '--openclash', str(a.openclash).lower(),
          '--tomato', str(a.tomato).lower(),
-         '--manajer-modem', a.manajer_modem],
+         '--manajer-modem', a.manajer_modem_diminta],
         capture_output=True, text=True)
     if proc.returncode != 0:
         sys.exit(proc.stderr.strip() or proc.stdout.strip())
@@ -120,6 +128,8 @@ def plan(a):
         'patch_wifi_on': a.wifi_internal,
         'aplikasi': {app: getattr(a, app) for app in APPS},
         'manajer_modem': a.manajer_modem,
+        'manajer_modem_diminta': a.manajer_modem_diminta,
+        'manajer_modem_otomatis': a.manajer_modem_otomatis,
         'packages_asu': asu_packages(a),
         'package_tertanam': pilih_package(a),
         'tanam_aplikasi': apps_plan(a),
@@ -234,7 +244,7 @@ def main(argv=None):
                       a.version, a.out, '--nikki', str(a.nikki).lower(),
                       '--openclash', str(a.openclash).lower(),
                       '--tomato', str(a.tomato).lower(),
-                      '--manajer-modem', a.manajer_modem])
+                      '--manajer-modem', a.manajer_modem_diminta])
             return 0
         if str(body.get('detail', '')).lower() in ('failed', 'failure', 'error'):
             sys.exit('ASU gagal: ' + json.dumps(body)[:4000])
