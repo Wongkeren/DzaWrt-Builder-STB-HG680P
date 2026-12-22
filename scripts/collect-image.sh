@@ -139,7 +139,7 @@ for f in dist/*.img.gz; do
 done
 [ -n "$kernel_versi" ] || kernel_versi="$kernel (versi persis lihat nama file image dan log Cek kernel upstream)"
 {
-  echo "Download: https://github.com/${GITHUB_REPOSITORY:-Wongkeren/DzaWrt-Builder-STB-HG680P}/releases/tag/latest-hg680p-$sumber_kernel-${kernel%.y}"
+  echo "Download: https://github.com/${GITHUB_REPOSITORY:-Wongkeren/DzaWrt-Builder-STB-HG680P}/releases/tag/hg680p-$sumber_kernel-${kernel%.y}"
   echo
   echo "## Hasil build"
   echo
@@ -166,7 +166,7 @@ done
   echo "- $kernel_beda"
   echo "- Karakter cabang $kernel: $cabang_karakter."
   echo "- Status boot: $boot_status"
-  echo "- Rencana kernel berbeda: build ulang dengan sumber/cabang kernel lain menghasilkan image terpisah dengan rootfs dan pilihan aplikasi yang sama persis, jadi perbandingannya murni kernel. Catatan Release build berikutnya akan menguraikan kernel barunya dengan cara yang sama. Release build ini terpisah per kernel dengan tag latest-hg680p-$sumber_kernel-${kernel%.y}: build kernel lain tidak menghapus/mengganti Release ini, hanya build sukses dengan sumber+cabang kernel yang sama yang mengganti isinya. Jadi image ophub, Flippy, dan cabang lain bisa tersimpan berdampingan untuk dibandingkan."
+  echo "- Rencana kernel berbeda: build ulang dengan sumber/cabang kernel lain menghasilkan image terpisah dengan rootfs dan pilihan aplikasi yang sama persis, jadi perbandingannya murni kernel. Catatan Release build berikutnya akan menguraikan kernel barunya dengan cara yang sama. Tiap run menerbitkan Release baru bertag unik per sumber+cabang kernel (hg680p-$sumber_kernel-${kernel%.y}-tanggal-run): build berikutnya tidak menghapus atau menimpa Release ini. Jadi image ophub, Flippy, cabang lain, dan hasil lama bisa tersimpan berdampingan untuk dibandingkan."
   echo
   echo "## Update / isi"
   echo
@@ -187,7 +187,7 @@ done
   else
     echo "- Tidak ada package DzaWrt (panel/JarvisWrt/Optimasi Starlink semua mati): Release package tidak diunduh pada build ini."
   fi
-  echo "- Release ini menggantikan image sebelumnya pada tag yang sama."
+  echo "- Tiap run menerbitkan Release baru bertag unik; Release lama tetap tersimpan di GitHub dan tidak dihapus."
   echo
   echo "## Syarat dan langkah pasang (langkah demi langkah)"
   echo

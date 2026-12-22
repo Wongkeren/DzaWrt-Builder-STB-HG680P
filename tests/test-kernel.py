@@ -74,7 +74,7 @@ def main():
     assert "Tiny File Manager tertanam" in n and "rtl8xxxu" in n
     assert "8189es" in n and "30-sdio-wifi" in n
     assert n.startswith("Download: https://github.com/")
-    assert "releases/tag/latest-hg680p-flippy-6.12" in n.splitlines()[0]
+    assert "releases/tag/hg680p-flippy-6.12" in n.splitlines()[0]
     assert "microSD" in n
     # Uraian Flippy: karakter, beda dengan ophub, versi persis,
     # status boot terbukti 2026-12-21, rencana kernel berbeda.
