@@ -8,7 +8,8 @@ rm -f /www/tinyfilemanager/index.tgz
 uci -q get uhttpd.main.index_page|grep -i 'index.php' >/dev/null || uci add_list uhttpd.main.index_page='index.php'
 uci -q get uhttpd.main.interpreter|grep -i '.php=/usr/bin/php-cgi' >/dev/null || uci add_list uhttpd.main.interpreter='.php=/usr/bin/php-cgi'
 uci changes uhttpd|grep . >/dev/null && uci commit uhttpd
-/etc/init.d/uhttpd reload
+# uci-defaults jalan sebelum uhttpd naik: reload hanya bila hidup.
+pidof uhttpd >/dev/null 2>&1 && timeout 10 /etc/init.d/uhttpd reload </dev/null 2>/dev/null
 
 # nginx
 [ -n "$(command -v nginx)" ] && /etc/init.d/nginx reload
