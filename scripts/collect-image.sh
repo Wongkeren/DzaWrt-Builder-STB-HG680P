@@ -187,7 +187,7 @@ done
   else
     echo "- Tidak ada package DzaWrt (panel/JarvisWrt/Optimasi Starlink semua mati): Release package tidak diunduh pada build ini."
   fi
-  echo "- Tiap run menerbitkan Release baru bertag unik; Release lama tetap tersimpan di GitHub dan tidak dihapus."
+  echo "- Tiap run menerbitkan Release baru bertag unik; Release lama tetap tersimpan di GitHub; builder tidak pernah menghapus atau menimpa hasil apa pun, penghapusan hanya manual oleh pemilik repo."
   echo
   echo "## Syarat dan langkah pasang (langkah demi langkah)"
   echo
