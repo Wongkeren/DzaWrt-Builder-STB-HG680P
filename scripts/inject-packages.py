@@ -126,15 +126,54 @@ def select_assets(release, version, wanted=WANTED):
     return picked
 
 
-def download_packages(version, dest, wanted=WANTED):
-    """Unduh package release per versi; kembalikan daftar Path."""
-    tag = f'latest-package-{version}'
-    url = f'{API}/repos/{REPO}/releases/tags/{tag}'
-    release = json.loads(fetch(url))
-    picked = select_assets(release, version, wanted)
-    if not picked:
-        raise RuntimeError(f'release {tag} tidak berisi package '
-                           f'.{ext_for(version)} yang dikenal')
+def list_releases():
+    """Semua Release Builder Package (halaman API sampai habis)."""
+    releases = []
+    for page in range(1, 11):
+        url = f'{API}/repos/{REPO}/releases?per_page=100&page={page}'
+        batch = json.loads(fetch(url))
+        if not batch:
+            break
+        releases.extend(batch)
+        if len(batch) < 100:
+            break
+    return releases
+
+
+def release_candidates(releases, version):
+    """Release package versi ini: tag unik baru + tag latest lama.
+
+    Urut terbaru dulu menurut tanggal terbit.
+    """
+    prefix = f'package-{version}-'
+    legacy = f'latest-package-{version}'
+    picked = [r for r in releases
+              if not r.get('draft')
+              and (r.get('tag_name', '').startswith(prefix)
+                   or r.get('tag_name') == legacy)]
+    return sorted(picked,
+                  key=lambda r: (r.get('published_at') or
+                                 r.get('created_at') or '',
+                                 r.get('tag_name', '')),
+                  reverse=True)
+
+
+def newest_asset(releases, version, pkg, ext):
+    """Asset package dari Release terbaru yang memuatnya."""
+    for release in release_candidates(releases, version):
+        best = None
+        for asset in release.get('assets', []):
+            name = asset.get('name', '')
+            if name.endswith('.' + ext) and \
+                    re.match(rf'{re.escape(pkg)}[-_]', name):
+                if best is None or name > best['name']:
+                    best = asset
+        if best is not None:
+            return release, best
+    return None, None
+
+
+def release_sums(release):
     sums = {}
     for asset in release.get('assets', []):
         if asset.get('name') == 'SHA256SUMS.txt':
@@ -143,20 +182,43 @@ def download_packages(version, dest, wanted=WANTED):
                 parts = line.split()
                 if len(parts) == 2:
                     sums[parts[1].lstrip('*')] = parts[0]
+    return sums
+
+
+def download_packages(version, dest, wanted=WANTED):
+    """Unduh package terbaru per versi dari Release bertag unik.
+
+    Tiap package diambil dari Release terbaru yang memuatnya, jadi
+    run package tunggal tidak menutupi package lain. SHA256 wajib
+    cocok dengan SHA256SUMS.txt Release asal.
+    """
+    ext = ext_for(version)
+    releases = list_releases()
+    if not release_candidates(releases, version):
+        raise RuntimeError(
+            f'belum ada Release package-{version}-<tanggal>-run<id> '
+            f'atau latest-package-{version}; jalankan Builder '
+            'Package dulu sampai hijau')
     files = []
     for pkg in wanted:
-        asset = picked.get(pkg)
-        if not asset:
-            print(f'PERINGATAN: package {pkg} tidak ada di release {tag}')
+        release, asset = newest_asset(releases, version, pkg, ext)
+        if asset is None:
+            print(f'PERINGATAN: package {pkg} tidak ada di Release '
+                  f'package {version} mana pun')
             continue
         data = fetch(asset['browser_download_url'])
         digest = hashlib.sha256(data).hexdigest()
-        expected = sums.get(asset['name'])
-        if expected and digest != expected:
+        expected = release_sums(release).get(asset['name'])
+        if not expected:
+            raise RuntimeError(
+                f'SHA256SUMS.txt Release {release["tag_name"]} '
+                f'tidak memuat {asset["name"]}')
+        if digest != expected:
             raise RuntimeError(f'SHA256 {asset["name"]} tidak cocok')
         out = dest / asset['name']
         out.write_bytes(data)
-        print(f'Package tertanam: {asset["name"]} sha256={digest}')
+        print(f'Package tertanam: {asset["name"]} '
+              f'dari Release {release["tag_name"]} sha256={digest}')
         files.append(out)
     return files
 
