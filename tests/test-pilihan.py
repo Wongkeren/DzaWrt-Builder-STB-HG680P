@@ -168,12 +168,12 @@ def main():
     assert tanam['wwan_autofix'] is False
     assert tanam['mm_autofix'] is True and tanam['mm_autofix_file']
     # 25 tetap sesuai pilihan, tanpa peralihan.
-    plan = dry_plan('--version', '25.12.6', '--manajer-modem', 'wwand')
+    plan = dry_plan('--version', '25.12.7', '--manajer-modem', 'wwand')
     assert plan['manajer_modem'] == 'wwand'
     assert plan['manajer_modem_otomatis'] is False
     assert plan['tanam_aplikasi']['wwan_autofix'] is True
     assert plan['tanam_aplikasi']['mm_autofix'] is False
-    plan = dry_plan('--version', '25.12.6',
+    plan = dry_plan('--version', '25.12.7',
                     '--manajer-modem', 'modemmanager')
     assert plan['manajer_modem'] == 'modemmanager'
     assert plan['manajer_modem_otomatis'] is False
@@ -190,7 +190,7 @@ def main():
     assert tanam['adguard_luci'] == 'dzawrt-24'
     assert tanam['adguard_luci_file'] == [
         'luci-app-adguardhome_1.0.2-r1_all.ipk']
-    plan = dry_plan('--version', '25.12.6', '--adguard', 'true')
+    plan = dry_plan('--version', '25.12.7', '--adguard', 'true')
     assert 'adguardhome' in plan['packages_asu']
     assert 'luci-app-adguardhome' in plan['packages_asu']
     assert plan['tanam_aplikasi']['adguard_luci'] == 'resmi-25'
@@ -210,11 +210,11 @@ def main():
             'dzawrt-1.2.9-r1.apk', 'jarviswrt-2.7-r3.apk',
             'optimasi-starlink-1.0-r3.ipk')]}
     picked = mod.select_assets(
-        release, '25.12.6', mod.wanted_for(['optimasi_starlink']))
+        release, '25.12.7', mod.wanted_for(['optimasi_starlink']))
     assert sorted(picked) == ['luci-app-optimasi-starlink',
                               'optimasi-starlink']
     picked = mod.select_assets(
-        release, '25.12.6', mod.wanted_for(['panel_dzawrt']))
+        release, '25.12.7', mod.wanted_for(['panel_dzawrt']))
     assert sorted(picked) == ['dzawrt']
     picked = mod.select_assets(
         release, '24.10.8', mod.wanted_for(['optimasi_starlink']))
@@ -225,7 +225,7 @@ def main():
         rootfs = fake_rootfs(td, {
             'root/dzawrt-packages/dzawrt-1.2.9-r1.apk': b'x',
             'etc/uci-defaults/99-zz-dzawrt-packages': b'#!/bin/sh\n'})
-        proc = run([sys.executable, str(PACKAGES), '25.12.6',
+        proc = run([sys.executable, str(PACKAGES), '25.12.7',
                     str(rootfs), '--pilih', ''])
         assert proc.returncode == 0, proc.stderr
         assert 'tidak diunduh' in proc.stdout
@@ -283,7 +283,7 @@ def main():
         assert sorted(loaded) == sorted(apps.VENDOR_SHA256[subdir])
     # collect tanpa aplikasi unduhan: modemdata + wwand ter-decode
     # dari base64 dan tertanam sebagai .apk (bukan .b64).
-    files, wwand = apps.collect('25.12.6', False, False, False,
+    files, wwand = apps.collect('25.12.7', False, False, False,
                                 'wwand')
     assert sorted(files) == sorted(
         apps.VENDOR_SHA256['dzawrt-apps-vendor'])
@@ -326,7 +326,7 @@ def main():
     aktif = (ROOT / '.github/workflows/builder-hg680p.yml').read_text()
     assert siap == aktif
     expected = {
-        'version': "'25.12.6'", 'partition_mib': "'1536'",
+        'version': "'25.12.7'", 'partition_mib': "'1536'",
         'kernel': "'6.12.y'", 'wifi_internal': 'true',
         'nikki': 'false', 'openclash': 'false', 'tomato': 'false',
         'adguard': 'false',
@@ -342,7 +342,7 @@ def main():
         assert f'default: {default}' in match.group(1), name
         assert f'inputs.{name}' in siap, name
     assert "options: ['wwand', 'modemmanager']" in siap
-    assert "options: ['25.12.6', '24.10.8']" in siap
+    assert "options: ['25.12.7', '24.10.8']" in siap
     print('PASS workflow-input')
 
     # 9. Notes release memuat pilihan terpilih + isi + langkah +
@@ -360,12 +360,12 @@ def main():
                    'manajer_modem=modemmanager')
         proc = subprocess.run(
             ['bash', str(ROOT / 'scripts/collect-image.sh'),
-             '25.12.6', '6.12.y', '2048', pilihan],
+             '25.12.7', '6.12.y', '2048', pilihan],
             cwd=td, capture_output=True, text=True,
             env={**os.environ, 'DZA_SKIP_VERIFY_BOOT': '1'})
         assert proc.returncode == 0, proc.stderr
         notes = (td / 'dist/notes.md').read_text()
-        for text in ('OpenWrt 25.12.6', 'kernel ophub 6.12.y',
+        for text in ('OpenWrt 25.12.7', 'kernel ophub 6.12.y',
                      'partisi rootfs 2048 MiB', pilihan,
                      'WiFi internal: tidak', 'Nikki', 'Tomato',
                      'JarvisWrt', 'Optimasi-Starlink',

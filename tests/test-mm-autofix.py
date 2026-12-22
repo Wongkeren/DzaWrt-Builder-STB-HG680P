@@ -103,13 +103,13 @@ def names(path):
 
 
 def main():
-    plan = apps.plan('25.12.6', False, False, False, 'modemmanager')
+    plan = apps.plan('25.12.7', False, False, False, 'modemmanager')
     assert plan['mm_autofix'] is True
     assert plan['mm_autofix_file'] == list(apps.MM_AUTOFIX_FILES)
     assert plan['wwan_autofix'] is False
     plan = apps.plan('24.10.8', False, False, False, 'modemmanager')
     assert plan['mm_autofix'] is True
-    plan = apps.plan('25.12.6', False, False, False, 'wwand')
+    plan = apps.plan('25.12.7', False, False, False, 'wwand')
     assert plan['mm_autofix'] is False
     assert plan['mm_autofix_file'] == []
     print('PASS rencana-modemmanager-saja')

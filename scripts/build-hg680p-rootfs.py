@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Minta rootfs targz ke ASU resmi lalu unduh hasilnya. Hanya 24.10.8/25.12.6;
+"""Minta rootfs targz ke ASU resmi lalu unduh hasilnya. Hanya 24.10.8/25.12.7;
 wwand khusus 25 (di 24 otomatis beralih ke ModemManager), modemdata selalu
 ikut di 25, pilihan mati tidak ditanam.
 Wajib User-Agent (tanpa itu unduhan kena 403), SHA256 diverifikasi."""
@@ -35,7 +35,7 @@ def bool_arg(value):
 
 def parse_args(argv=None):
     p = argparse.ArgumentParser()
-    p.add_argument('--version', default='25.12.6')
+    p.add_argument('--version', default='25.12.7')
     p.add_argument('--out', default='rootfs.tar.gz')
     p.add_argument('--wifi-internal', type=bool_arg, default=True)
     p.add_argument('--nikki', type=bool_arg, default=False)
@@ -60,9 +60,9 @@ def validate(a):
     ModemManager (satu-satunya manajer modem di cabang 24) beserta
     auto-fix-nya, sama seperti builder NanoPi R5S.
     """
-    if a.version not in ('24.10.8', '25.12.6'):
+    if a.version not in ('24.10.8', '25.12.7'):
         sys.exit(f'Versi OpenWrt {a.version} tidak didukung. '
-                 'Pilih 24.10.8 atau 25.12.6.')
+                 'Pilih 24.10.8 atau 25.12.7.')
     a.manajer_modem_diminta = a.manajer_modem
     a.manajer_modem_otomatis = (
         not a.version.startswith('25.') and a.manajer_modem == 'wwand')

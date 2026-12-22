@@ -170,7 +170,7 @@ def main():
             f.write(b'image-tiruan')
         proc = subprocess.run(
             ['bash', str(ROOT / 'scripts/collect-image.sh'),
-             '25.12.6', '6.12.y', '1536', 'wifi_internal=true'],
+             '25.12.7', '6.12.y', '1536', 'wifi_internal=true'],
             cwd=td, capture_output=True, text=True,
             env={**os.environ, 'DZA_SKIP_VERIFY_BOOT': '1'})
         assert proc.returncode != 0

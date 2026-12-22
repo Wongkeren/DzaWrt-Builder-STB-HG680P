@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Tanam package DzaWrt terbaru (release Builder Package per versi) ke rootfs, dipasang offline saat boot pertama.
-.ipk 24.10.8 / .apk 25.12.6, SHA256 diverifikasi; pilihan lewat --pilih/env DZAWRT_PILIH_PACKAGE.
+.ipk 24.10.8 / .apk 25.12.7, SHA256 diverifikasi; pilihan lewat --pilih/env DZAWRT_PILIH_PACKAGE.
 Package terpilih wajib tertanam: gagal unduh = build gagal jelas (DZAWRT_PACKAGES=longgar peringatan saja, =off mematikan)."""
 import hashlib, io, json, os, pathlib, re, sys, tarfile, tempfile, time
 import urllib.parse
@@ -154,7 +154,7 @@ def ext_for(version):
     if version.startswith('24.'):
         return 'ipk'
     raise ValueError(f'versi OpenWrt {version} tidak didukung, '
-                     'pilih 24.10.8 atau 25.12.6')
+                     'pilih 24.10.8 atau 25.12.7')
 
 
 TOKEN = os.environ.get('GH_TOKEN') or os.environ.get('GITHUB_TOKEN') or ''
