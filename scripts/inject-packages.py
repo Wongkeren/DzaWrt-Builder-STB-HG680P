@@ -125,6 +125,28 @@ echo "== Selesai rc=$rc =="
 exit $rc
 '''
 
+# Installer TIDAK jalan di uci-defaults/S10boot: tahap itu sebelum
+# network (S20) dan LuCI (S50), satu postinst menggantung membuat
+# LAN/LuCI tidak pernah naik (terbukti NanoPi run #16/#17). Installer
+# jalan sebagai init S99 di latar belakang sesudah network/LuCI,
+# boot selesai tanpa menunggu; gagal dicoba lagi boot berikutnya.
+INIT = """#!/bin/sh /etc/rc.common
+START=99
+STOP=10
+start() {
+  [ -f /root/dzawrt-packages/.installed ] && return 0
+  (
+    exec 9>/tmp/dzawrt-firstboot.lock
+    flock 9 2>/dev/null
+    [ -f /root/dzawrt-packages/.installed ] && exit 0
+    if timeout 900 /usr/libexec/dzawrt-firstboot-packages </dev/null; then
+      touch /root/dzawrt-packages/.installed
+    fi
+  ) </dev/null >/dev/null 2>&1 &
+  return 0
+}
+"""
+
 
 def ext_for(version):
     if version.startswith('25.'):
@@ -339,7 +361,10 @@ def inject(rootfs_path, package_files, with_script=True):
         for member in src:
             if member.name.rstrip('/') in (
                     'root/dzawrt-packages',
-                    'etc/uci-defaults/99-zz-dzawrt-packages') or \
+                    'etc/uci-defaults/99-zz-dzawrt-packages',
+                    'usr/libexec/dzawrt-firstboot-packages',
+                    'etc/init.d/dzawrt-firstboot-packages',
+                    'etc/rc.d/S99dzawrt-firstboot-packages') or \
                     member.name.startswith('root/dzawrt-packages/'):
                 continue
             f = src.extractfile(member) if member.isfile() else None
@@ -351,11 +376,21 @@ def inject(rootfs_path, package_files, with_script=True):
             info.mode = 0o644
             dst.addfile(info, io.BytesIO(data))
         if with_script:
-            script = INSTALL_SCRIPT.encode()
-            info = tarfile.TarInfo('etc/uci-defaults/99-zz-dzawrt-packages')
-            info.size = len(script)
-            info.mode = 0o755
-            dst.addfile(info, io.BytesIO(script))
+            for name, text in (
+                    ('usr/libexec/dzawrt-firstboot-packages',
+                     INSTALL_SCRIPT),
+                    ('etc/init.d/dzawrt-firstboot-packages', INIT)):
+                data = text.encode()
+                info = tarfile.TarInfo(name)
+                info.size = len(data)
+                info.mode = 0o755
+                dst.addfile(info, io.BytesIO(data))
+            info = tarfile.TarInfo(
+                'etc/rc.d/S99dzawrt-firstboot-packages')
+            info.type = tarfile.SYMTYPE
+            info.linkname = '../init.d/dzawrt-firstboot-packages'
+            info.mode = 0o777
+            dst.addfile(info)
     tmp.replace(rootfs_path)
 
 
