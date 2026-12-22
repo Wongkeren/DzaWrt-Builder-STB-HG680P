@@ -1,0 +1,24 @@
+#!/bin/sh
+# DzaWrt - buang entri /etc/usb-mode.json yang bentrok dengan manajer modem
+F="${1:-/etc/usb-mode.json}"
+[ -s "$F" ] || exit 0
+# Dell, Huawei, HP: entri "Configuration=0" pada data usb-modeswitch
+IDS="413c:81a2 413c:81a3 413c:81a4 413c:81a8 413c:81b1 413c:81b3 413c:81d7 413c:81e0
+12d1:1570 12d1:1571 12d1:1572 12d1:1573 12d1:15bb 12d1:15c0 12d1:15c1 12d1:15f0 12d1:1c25
+03f0:0857 03f0:371d 03f0:4b1d 03f0:4e1d 03f0:521d 03f0:531d 03f0:541d 03f0:581d
+03f0:631d 03f0:641d 03f0:681d 03f0:911d 03f0:931d 03f0:9a1d 03f0:9d1d 03f0:a31d"
+T="/tmp/usb-mode.$$"
+# hapus satu blok utuh dengan menghitung kurung, tidak bergantung jumlah baris
+awk -v ids="$(echo $IDS)" '
+BEGIN { n = split(ids, a, " "); for (i = 1; i <= n; i++) want["\"" a[i] "\""] = 1 }
+!skip && match($0, /"[0-9a-f]+:[0-9a-f]+"/) && (substr($0, RSTART, RLENGTH) in want) { skip = 1; d = 0; seen = 0 }
+skip { o = gsub(/\{/, "{"); c = gsub(/\}/, "}"); d += o - c; if (o) seen = 1; if (seen && d <= 0) skip = 0; next }
+{ print }
+END { if (skip) exit 1 }
+' "$F" > "$T" || { rm -f "$T"; echo "usb-mode.json: format tidak dikenali, tidak diubah."; exit 1; }
+if cmp -s "$F" "$T"; then rm -f "$T"; exit 0; fi
+[ -f "$F.dzawrt-bak" ] || cp "$F" "$F.dzawrt-bak"
+cat "$T" > "$F"; RC=$?
+rm -f "$T"
+[ "$RC" = 0 ] && echo "usb-mode.json: entri modem yang bentrok sudah dihapus."
+exit $RC

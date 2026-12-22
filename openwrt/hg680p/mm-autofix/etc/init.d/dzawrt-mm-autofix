@@ -1,0 +1,8 @@
+#!/bin/sh /etc/rc.common
+# DzaWrt - cek & perbaiki deteksi ModemManager saat boot.
+START=99
+
+start()
+{
+    /usr/sbin/dzawrt-mm-autofix --boot >/dev/null 2>&1 &
+}

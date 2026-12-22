@@ -1,0 +1,286 @@
+#!/bin/sh
+# DzaWrt - ModemManager USB adapter auto-fix (worker)
+# Mode: manual (default) | --hotplug | --boot
+# Tujuan: modem USB adapter terdeteksi ModemManager dan interface berjalan
+# lewat port net QMI/MBIM/NCM (wwan0), bukan jatuh ke PPP (ppp0) lewat
+# port serial, bila modem memang menyediakan port net. Modem yang hanya
+# menyediakan PPP tidak dipaksa diubah.
+# Tidak mengubah APN/username/password/PIN yang sudah diisi pengguna.
+
+case "$1" in
+    --hotplug) MODE="hotplug" ;;
+    --boot)    MODE="boot" ;;
+    *)         MODE="manual" ;;
+esac
+
+R="${DZAWRT_MM_ROOT:-}"
+LOGDIR="$R/root/.dzawrt-files/modemmanager"
+mkdir -p "$LOGDIR" 2>/dev/null
+LOG="$LOGDIR/autofix.log"
+LOCKDIR="$R/var/run/dzawrt-mm-autofix.lock"
+PENDING="$R/var/run/dzawrt-mm-autofix.pending"
+RESTART_STAMP="$R/tmp/dzawrt-mm-restart.last"
+NETWORK_CONFIG="$R/etc/config/network"
+SLEEP_S="${DZAWRT_MM_SLEEP:-}"
+TRIES="${DZAWRT_MM_TRIES:-6}"
+
+log()
+{
+    echo "$(date '+%F %T') [$MODE] $*" >> "$LOG"
+    logger -t dzawrt-mm "$*" 2>/dev/null
+    [ "$MODE" = "manual" ] && echo "$*"
+    return 0
+}
+
+if [ -f "$LOG" ] && [ "$(wc -l < "$LOG")" -gt 300 ]; then
+    tail -n 100 "$LOG" > "$LOG.tmp" && mv "$LOG.tmp" "$LOG"
+fi
+
+mkdir -p "$R/var/run" "$R/tmp" 2>/dev/null
+if ! mkdir "$LOCKDIR" 2>/dev/null; then
+    [ -s "$LOCKDIR/pid" ] || sleep 1
+    OLDPID="$(cat "$LOCKDIR/pid" 2>/dev/null)"
+    if [ -n "$OLDPID" ] && kill -0 "$OLDPID" 2>/dev/null; then
+        [ "$MODE" = "hotplug" ] && : > "$PENDING"
+        [ "$MODE" = "manual" ] && echo "Sedang berjalan (PID $OLDPID)."
+        exit 0
+    fi
+    rm -rf "$LOCKDIR"
+    mkdir "$LOCKDIR" 2>/dev/null || exit 0
+fi
+echo $$ > "$LOCKDIR/pid"
+cleanup()
+{
+    rm -rf "$LOCKDIR"
+    if [ -f "$PENDING" ]; then
+        rm -f "$PENDING"
+        "$0" --hotplug >/dev/null 2>&1 &
+    fi
+}
+trap 'exit 1' INT TERM
+trap cleanup 0
+
+# Jangan berebut modem dengan wwand: dua manajer tidak pernah bersamaan.
+if pidof wwand >/dev/null 2>&1; then
+    log "wwand sedang berjalan; auto-fix ModemManager dilewati."
+    exit 0
+fi
+if uci -q show network 2>/dev/null | grep -q '=wwand_modem$'; then
+    log "Section wwand_modem ditemukan; auto-fix ModemManager dilewati."
+    exit 0
+fi
+
+# Bersihkan entri usb-modeswitch yang bentrok (Huawei/Dell/HP
+# Configuration=0, termasuk ME909s 12d1:15c1 dan DW5821e 413c:81d7).
+if [ -x "$R/usr/sbin/dzawrt-mm-usbmode" ]; then
+    MSW_OUT="$("$R/usr/sbin/dzawrt-mm-usbmode" "$R/etc/usb-mode.json" 2>&1)"
+    [ -n "$MSW_OUT" ] && log "$MSW_OUT"
+fi
+
+# Driver net modem dimuat eksplisit: adapter USB kadang selesai enumerasi
+# sebelum modul QMI/MBIM/NCM termuat, sehingga ModemManager hanya melihat
+# port serial dan bearer jatuh ke PPP.
+if command -v modprobe >/dev/null 2>&1; then
+    for m in qmi_wwan cdc_mbim cdc_ncm huawei_cdc_ncm cdc_ether rndis_host option; do
+        modprobe "$m" >/dev/null 2>&1
+    done
+fi
+
+case "$MODE" in
+    hotplug) sleep "${SLEEP_S:-8}" ;;
+    boot)    sleep "${SLEEP_S:-20}" ;;
+    *)       [ -n "$SLEEP_S" ] && sleep "$SLEEP_S" ;;
+esac
+rm -f "$PENDING"
+
+command -v mmcli >/dev/null 2>&1 || { log "mmcli tidak ada; ModemManager belum terpasang, dilewati."; exit 0; }
+
+ensure_mm_running()
+{
+    pidof ModemManager >/dev/null 2>&1 && return 0
+    if [ -x "$R/etc/init.d/modemmanager" ]; then
+        "$R/etc/init.d/modemmanager" enable >/dev/null 2>&1
+        "$R/etc/init.d/modemmanager" start >/dev/null 2>&1
+        log "Layanan ModemManager diaktifkan dan dijalankan."
+        sleep "${SLEEP_S:-3}"
+    fi
+    pidof ModemManager >/dev/null 2>&1
+}
+
+modem_ids()
+{
+    mmcli -L 2>/dev/null | sed -n 's#.*/Modem/\([0-9][0-9]*\).*#\1#p'
+}
+
+wait_modem()
+{
+    n=0
+    while [ "$n" -lt "$TRIES" ]; do
+        IDS="$(modem_ids)"
+        [ -n "$IDS" ] && return 0
+        n=$((n + 1))
+        [ "$n" -lt "$TRIES" ] && sleep "${SLEEP_S:-5}"
+    done
+    return 1
+}
+
+ensure_mm_running || log "ModemManager belum berjalan; tetap mencoba deteksi."
+
+if ! wait_modem; then
+    # Modem USB terlihat kernel tetapi ModemManager tidak melihatnya:
+    # probing kelewat saat enumerasi. Restart sekali dengan jeda anti-loop.
+    if ls "$R"/dev/cdc-wdm* "$R"/dev/ttyUSB* "$R"/dev/ttyACM* >/dev/null 2>&1; then
+        NOW="$(date +%s)"; LAST="$(cat "$RESTART_STAMP" 2>/dev/null)"
+        if [ $((NOW - ${LAST:-0})) -ge 300 ] && [ -x "$R/etc/init.d/modemmanager" ]; then
+            echo "$NOW" > "$RESTART_STAMP"
+            log "Perangkat modem USB ada tetapi ModemManager belum melihatnya; restart ModemManager sekali."
+            "$R/etc/init.d/modemmanager" restart >/dev/null 2>&1
+            sleep "${SLEEP_S:-5}"
+            wait_modem || true
+        else
+            log "Modem belum terdeteksi ModemManager; restart ditahan jeda anti-loop."
+        fi
+    fi
+fi
+
+IDS="$(modem_ids)"
+COUNT="$(printf '%s\n' "$IDS" | sed '/^$/d' | wc -l | tr -d ' ')"
+if [ "${COUNT:-0}" = "0" ]; then
+    log "Modem tidak terdeteksi ModemManager; konfigurasi tidak diubah. Cek: mmcli -L, lsusb."
+    [ "$MODE" = "manual" ] && exit 1
+    exit 0
+fi
+if [ "$COUNT" -gt 1 ]; then
+    log "Lebih dari satu modem terdeteksi ModemManager ($COUNT); tidak mengubah interface agar tidak salah pilih."
+    exit 0
+fi
+ID="$(printf '%s\n' "$IDS" | sed -n '1p')"
+INFO="$(mmcli -m "$ID" 2>/dev/null)"
+SYSFS="$(printf '%s\n' "$INFO" | sed -n 's/.*device: *\(\/sys\/[^ ]*\).*/\1/p' | head -n1)"
+PORTS="$(printf '%s\n' "$INFO" | sed -n 's/.*ports: *//p' | head -n1)"
+STATE="$(printf '%s\n' "$INFO" | sed -n 's/.*state: *//p' | head -n1)"
+log "Modem terdeteksi ModemManager: id=$ID state=${STATE:-?} ports=${PORTS:-?} device=${SYSFS:-?}"
+
+HAS_NET=0
+case "$PORTS" in
+    *"(net)"*|*"(qmi)"*|*"(mbim)"*) HAS_NET=1 ;;
+esac
+if [ "$HAS_NET" != "1" ] && ls "$R"/sys/class/usbmisc/cdc-wdm* >/dev/null 2>&1; then
+    # Adapter kebanyakan mendukung QMI/MBIM/NCM: port cdc-wdm sudah ada di
+    # kernel tetapi ModemManager belum melihat port net-nya (probing
+    # kelewat). Utamakan QMI/MBIM/NCM: restart ModemManager sekali dengan
+    # jeda anti-loop lalu baca ulang, jangan langsung jatuh ke PPP.
+    NOW="$(date +%s)"; LAST="$(cat "$RESTART_STAMP" 2>/dev/null)"
+    if [ $((NOW - ${LAST:-0})) -ge 300 ] && [ -x "$R/etc/init.d/modemmanager" ]; then
+        echo "$NOW" > "$RESTART_STAMP"
+        log "Port cdc-wdm ada tetapi ModemManager belum melihat port net QMI/MBIM/NCM; restart ModemManager sekali."
+        "$R/etc/init.d/modemmanager" restart >/dev/null 2>&1
+        sleep "${SLEEP_S:-5}"
+        if wait_modem; then
+            ID="$(printf '%s\n' "$IDS" | sed -n '1p')"
+            INFO="$(mmcli -m "$ID" 2>/dev/null)"
+            SYSFS="$(printf '%s\n' "$INFO" | sed -n 's/.*device: *\(\/sys\/[^ ]*\).*/\1/p' | head -n1)"
+            PORTS="$(printf '%s\n' "$INFO" | sed -n 's/.*ports: *//p' | head -n1)"
+            case "$PORTS" in
+                *"(net)"*|*"(qmi)"*|*"(mbim)"*) HAS_NET=1 ;;
+            esac
+            log "Sesudah restart: ports=${PORTS:-?} device=${SYSFS:-?}"
+        fi
+    fi
+fi
+if [ "$HAS_NET" != "1" ]; then
+    # Hanya port serial/AT: modem memang PPP atau komposisi USB-nya belum
+    # membuka QMI/MBIM/NCM. PPP hanya cadangan terakhir; jangan paksa.
+    log "Modem hanya menyediakan port serial/AT (tanpa net/qmi/mbim); PPP hanya cadangan terakhir, dibiarkan dan tidak dipaksa."
+    exit 0
+fi
+[ -n "$SYSFS" ] || { log "Sysfs path modem tidak terbaca dari mmcli; konfigurasi tidak diubah."; exit 1; }
+
+# ---- Perbaiki / buat interface ----
+if [ -n "$(uci -q changes network 2>/dev/null)" ]; then
+    log "Ada perubahan network yang belum di-commit; dibatalkan agar tidak ikut tersimpan."
+    exit 1
+fi
+
+CHANGED=0
+CHANGED_IFACE=""
+backup_once()
+{
+    [ -f "$R/tmp/network-backup-mm.last" ] || \
+        cp "$NETWORK_CONFIG" "$R/tmp/network-backup-mm.last" 2>/dev/null
+}
+apply_common()
+{
+    # $1 = nama interface; APN/user/password/PIN pengguna dipertahankan.
+    uci set "network.$1.proto=modemmanager"
+    uci set "network.$1.device=$SYSFS"
+    [ -n "$(uci -q get "network.$1.iptype")" ] || uci set "network.$1.iptype=ipv4v6"
+    [ -n "$(uci -q get "network.$1.force_connection")" ] || uci set "network.$1.force_connection=1"
+    uci -q delete "network.$1.service" 2>/dev/null
+    uci -q delete "network.$1.dialnumber" 2>/dev/null
+    CHANGED=1; CHANGED_IFACE="$1"
+}
+
+MM_IFACES="$(uci -q show network | sed -n "s/^network\.\([^.]*\)\.proto='modemmanager'$/\1/p")"
+PPP_IFACES="$(uci -q show network | sed -n "s/^network\.\([^.]*\)\.proto='\(3g\|ppp\)'$/\1/p")"
+OTHER_IFACES="$(uci -q show network | sed -n "s/^network\.\([^.]*\)\.proto='\(qmi\|mbim\|ncm\)'$/\1/p")"
+
+if [ -n "$MM_IFACES" ]; then
+    for IFACE in $MM_IFACES; do
+        CUR="$(uci -q get "network.$IFACE.device")"
+        case "$CUR" in
+            "$SYSFS") log "Interface $IFACE sudah benar (proto modemmanager, device $SYSFS)." ;;
+            /dev/*|""|/sys/*)
+                # device harus sysfs path penuh, bukan /dev/cdc-wdm0 atau
+                # ttyUSB; path lama juga basi sesudah pindah port USB.
+                backup_once
+                log "Interface $IFACE device diperbaiki: '${CUR:-<kosong>}' -> '$SYSFS'."
+                apply_common "$IFACE"
+                ;;
+            *) log "Interface $IFACE memakai device alias '$CUR'; dibiarkan." ;;
+        esac
+        break
+    done
+elif [ -n "$PPP_IFACES" ]; then
+    IFACE="$(printf '%s\n' "$PPP_IFACES" | sed -n '1p')"
+    backup_once
+    log "Interface $IFACE masih PPP/3G padahal modem punya port net QMI/MBIM/NCM; diubah ke proto modemmanager (APN dipertahankan)."
+    apply_common "$IFACE"
+elif [ -z "$OTHER_IFACES" ]; then
+    backup_once
+    IFACE="wwan"
+    uci set "network.$IFACE=interface"
+    uci set "network.$IFACE.metric=20"
+    log "Belum ada interface modem; dibuat network.wwan proto modemmanager (isi APN di LuCI bila operator membutuhkannya)."
+    apply_common "$IFACE"
+    # Masukkan ke zona firewall wan bila ada dan belum termasuk.
+    for Z in $(uci -q show firewall | sed -n 's/^firewall\.\([^.=]*\)=zone$/\1/p'); do
+        if [ "$(uci -q get "firewall.$Z.name")" = "wan" ]; then
+            case " $(uci -q get "firewall.$Z.network") " in
+                *" $IFACE "*) ;;
+                *) uci add_list "firewall.$Z.network=$IFACE"; uci commit firewall ;;
+            esac
+        fi
+    done
+else
+    log "Interface modem QMI/MBIM/NCM sudah ada ($OTHER_IFACES); tidak diubah."
+fi
+
+if [ "$CHANGED" = "1" ]; then
+    uci commit network || { log "Gagal menyimpan konfigurasi network."; exit 1; }
+    log "Konfigurasi network disimpan (backup: /tmp/network-backup-mm.last)."
+    if command -v ubus >/dev/null 2>&1 && ubus -t 15 call network reload >/dev/null 2>&1; then
+        log "Reload network berhasil; interface $CHANGED_IFACE memakai ModemManager."
+    elif command -v ifup >/dev/null 2>&1 && ifup "$CHANGED_IFACE" >/dev/null 2>&1; then
+        log "Interface $CHANGED_IFACE dijalankan ulang."
+    else
+        log "Reload network gagal; coba: ifup $CHANGED_IFACE"
+    fi
+fi
+
+if [ "$MODE" = "manual" ]; then
+    echo "--- mmcli -L ---"; mmcli -L 2>&1
+    echo "--- modem $ID ---"; mmcli -m "$ID" 2>&1 | head -n 40
+    [ -n "$CHANGED_IFACE" ] && { echo "--- ifstatus $CHANGED_IFACE ---"; ifstatus "$CHANGED_IFACE" 2>&1; }
+fi
+exit 0

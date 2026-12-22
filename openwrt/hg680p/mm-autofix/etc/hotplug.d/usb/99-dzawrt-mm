@@ -1,0 +1,10 @@
+#!/bin/sh
+# DzaWrt - jalankan auto-fix ModemManager saat perangkat USB baru muncul.
+[ "$ACTION" = "add" ] || exit 0
+case "$DEVPATH" in
+    *usb*) ;;
+    *) exit 0 ;;
+esac
+[ -x /usr/sbin/dzawrt-mm-autofix ] || exit 0
+/usr/sbin/dzawrt-mm-autofix --hotplug >/dev/null 2>&1 &
+exit 0
