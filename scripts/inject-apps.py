@@ -276,7 +276,14 @@ STRIP_FILES = ('root/dzawrt-apps', 'root/wwand-packages',
                'etc/uci-defaults/97-dzawrt-mm-autofix',
                'etc/hotplug.d/usbmisc/99-dzawrt-mm',
                'etc/hotplug.d/net/99-dzawrt-mm',
-               'etc/rc.d/S99dzawrt-mm-autofix') + AUTOFIX_FILES + MM_AUTOFIX_FILES
+               'etc/rc.d/S99dzawrt-mm-autofix',
+               'usr/libexec/dzawrt-firstboot-apps',
+               'etc/init.d/dzawrt-firstboot-apps',
+               'etc/rc.d/S99dzawrt-firstboot-apps',
+               'usr/libexec/dzawrt-firstboot-wwand',
+               'etc/init.d/dzawrt-firstboot-wwand',
+               'etc/rc.d/S99dzawrt-firstboot-wwand',
+               ) + AUTOFIX_FILES + MM_AUTOFIX_FILES
 
 
 def bool_arg(value):

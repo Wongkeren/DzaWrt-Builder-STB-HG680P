@@ -342,7 +342,23 @@ def main():
         assert f'default: {default}' in match.group(1), name
         assert f'inputs.{name}' in siap, name
     assert "options: ['wwand', 'modemmanager']" in siap
-    assert "options: ['25.12', '24.10']" in siap
+    assert "options: ['25.12.7', '24.10.8']" in siap
+    assert 'patch terbaru terdeteksi otomatis saat Run' in siap
+    assert 'rootfs.tar.gz.version' in siap
+    assert 'hg680p-openwrt-$V-' in siap
+    # Simulasi patch lebih baru: dropdown 25.12.7, listing resmi
+    # sudah 25.12.8 -> rencana build memakai 25.12.8 persis.
+    with tempfile.TemporaryDirectory() as td:
+        listing = pathlib.Path(td) / 'listing.html'
+        listing.write_text('<a href="25.12.7/">x</a><a href="25.12.8/">x</a>')
+        proc = subprocess.run(
+            [sys.executable, str(BUILD), '--dry-run', '--version', '25.12.7'],
+            capture_output=True, text=True,
+            env={**os.environ, 'DZAWRT_VERSION_LISTING_FILE': str(listing),
+                 'DZAWRT_SKIP_VERIFY': '1'})
+        assert proc.returncode == 0, proc.stderr
+        assert '"version": "25.12.8"' in proc.stdout, proc.stdout
+    print('PASS simulasi-patch-25.12.8')
     print('PASS workflow-input')
 
     # 9. Notes release memuat pilihan terpilih + isi + langkah +

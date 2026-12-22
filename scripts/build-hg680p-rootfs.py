@@ -36,7 +36,7 @@ def bool_arg(value):
 
 def parse_args(argv=None):
     p = argparse.ArgumentParser()
-    p.add_argument('--version', default='25.12')
+    p.add_argument('--version', default='25.12.7')
     p.add_argument('--out', default='rootfs.tar.gz')
     p.add_argument('--wifi-internal', type=bool_arg, default=True)
     p.add_argument('--nikki', type=bool_arg, default=False)
@@ -61,21 +61,30 @@ def validate(a):
     ModemManager (satu-satunya manajer modem di cabang 24) beserta
     auto-fix-nya, sama seperti builder NanoPi R5S.
     """
-    # Cabang (25.12/24.10) = deteksi patch stabil terbaru yang ASU-nya
-    # tersedia, fallback terpaku; patch persis diterima apa adanya.
-    if a.version in ('25.12', '24.10'):
-        fallback = '25.12.7' if a.version == '25.12' else '24.10.8'
-        if getattr(a, 'dry_run', False):
-            a.version = fallback
-        else:
-            import importlib.util
-            spec = importlib.util.spec_from_file_location(
-                'resolver', ROOT / 'scripts/resolve-openwrt-version.py')
-            mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod)
-            a.version = mod.resolve(a.version, fallback, 'asu', 'armsr-armv8')
-    if not re.fullmatch(r'(24\.10|25\.12)\.\d+', a.version):
+    # Dropdown workflow statis menyebut patch persis terbaru saat ini
+    # (25.12.7 / 24.10.8). Nilai itu minimum, bukan terpaku: saat Run
+    # resolver mendeteksi patch stabil terbaru resmi OpenWrt (sama
+    # seperti firmware-selector.openwrt.org) yang ASU-nya tersedia,
+    # mis. 25.12.8 bila sudah rilis. Deteksi gagal = berhenti jelas,
+    # tidak diam-diam memakai versi lama. Cabang polos (25.12/24.10)
+    # tetap diterima dengan minimum yang sama.
+    m = re.fullmatch(r'(24\.10|25\.12)(?:\.(\d+))?', a.version)
+    if not m:
         sys.exit(f'Versi OpenWrt {a.version} tidak didukung. '
-                 'Pilih cabang 24.10 atau 25.12.')
+                 'Pilih 25.12.7 atau 24.10.8 (patch terbaru terdeteksi '
+                 'otomatis saat Run).')
+    branch = m.group(1)
+    floor = '25.12.7' if branch == '25.12' else '24.10.8'
+    minimum = a.version if m.group(2) and int(m.group(2)) > int(floor.split('.')[2]) else floor
+    import os
+    if getattr(a, 'dry_run', False) and not os.environ.get('DZAWRT_VERSION_LISTING_FILE'):
+        a.version = minimum  # dry-run tanpa jaringan: tampilkan minimum
+    else:
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(
+            'resolver', ROOT / 'scripts/resolve-openwrt-version.py')
+        mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod)
+        a.version = mod.resolve(branch, minimum, 'asu', 'armsr-armv8')
     a.manajer_modem_diminta = a.manajer_modem
     a.manajer_modem_otomatis = (
         not a.version.startswith('25.') and a.manajer_modem == 'wwand')
@@ -205,6 +214,10 @@ def run_step(label, cmd):
 def main(argv=None):
     a = parse_args(argv)
     rencana = plan(a)  # validasi cabang 25 sebelum ASU
+    print(f"Versi OpenWrt persis hasil deteksi otomatis: {a.version}", file=sys.stderr)
+    if not a.dry_run:
+        # Sumber kebenaran versi persis untuk nama image/tag/Release.
+        pathlib.Path(a.out + '.version').write_text(a.version + '\n')
     if a.dry_run:
         print(json.dumps(rencana, indent=2))
         return 0
