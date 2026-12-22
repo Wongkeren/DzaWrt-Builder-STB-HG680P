@@ -410,6 +410,14 @@ def main():
                      'usr/libexec/tinyfilemanager-config-save',
                      'usr/libexec/tinyfilemanager-update'):
             assert members[name].mode == 0o755, (name, oct(members[name].mode))
+        with tarfile.open(rootfs, 'r:gz') as tar:
+            cfg = tar.extractfile(
+                'etc/config/tinyfilemanager').read().decode()
+            idx = tar.extractfile(
+                'www/tinyfilemanager/index.php').read()
+        assert "option use_auth '0'" in cfg
+        assert b'(int) @filemtime' in idx and b'static $cache' in idx
+        assert b'TinyFM fatal' in idx
     # First-boot package: restart rpcd + exit gagal agar dicoba lagi.
     inj = (ROOT / 'scripts/inject-packages.py').read_text()
     assert '/etc/init.d/rpcd restart' in inj
