@@ -43,7 +43,7 @@ esac
 if [ "$manajer_modem" = "wwand" ]; then
   manajer_teks="wwand (tertanam, terpasang offline saat boot pertama, auto-fix USB path dan usb-mode cleaner aktif sendiri)"
 else
-  manajer_teks="ModemManager (package resmi ASU)"
+  manajer_teks="ModemManager (package resmi ASU, auto-fix deteksi QMI/MBIM/NCM dan usb-mode cleaner aktif sendiri; PPP hanya cadangan terakhir)"
 fi
 
 

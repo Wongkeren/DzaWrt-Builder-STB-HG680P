@@ -176,6 +176,46 @@ done
 exit 0
 '''
 
+# Auto-fix ModemManager DzaWrt: ditanam hanya bila manajer modem
+# modemmanager dipilih, agar modem USB adapter terdeteksi dan berjalan
+# lewat port net QMI/MBIM/NCM, bukan jatuh ke PPP (ppp0).
+MM_AUTOFIX_DIR = ROOT / 'openwrt/hg680p/mm-autofix'
+MM_AUTOFIX_FILES = (
+    'usr/sbin/dzawrt-mm-autofix',
+    'usr/sbin/dzawrt-mm-usbmode',
+    'etc/init.d/dzawrt-mm-autofix',
+    'etc/hotplug.d/usb/99-dzawrt-mm',
+)
+MM_AUTOFIX_SETUP = '''#!/bin/sh
+# DzaWrt - aktifkan auto-fix ModemManager tertanam (idempotent, boot pertama).
+R="${DZAWRT_ROOT:-}"
+mkdir -p "$R/root/.dzawrt-files/modemmanager" "$R/etc/hotplug.d/usbmisc" \
+  "$R/etc/hotplug.d/net" "$R/etc/rc.d"
+for f in usr/sbin/dzawrt-mm-autofix usr/sbin/dzawrt-mm-usbmode \
+         etc/init.d/dzawrt-mm-autofix etc/hotplug.d/usb/99-dzawrt-mm; do
+  [ -f "$R/$f" ] && chmod 755 "$R/$f"
+done
+ln -sf "$R/etc/hotplug.d/usb/99-dzawrt-mm" \
+  "$R/etc/hotplug.d/usbmisc/99-dzawrt-mm"
+ln -sf "$R/etc/hotplug.d/usb/99-dzawrt-mm" \
+  "$R/etc/hotplug.d/net/99-dzawrt-mm"
+ln -sf ../init.d/dzawrt-mm-autofix \
+  "$R/etc/rc.d/S99dzawrt-mm-autofix"
+touch "$R/etc/sysupgrade.conf"
+for f in /usr/sbin/dzawrt-mm-usbmode /usr/sbin/dzawrt-mm-autofix \
+         /etc/init.d/dzawrt-mm-autofix \
+         /etc/hotplug.d/usb/99-dzawrt-mm \
+         /etc/hotplug.d/usbmisc/99-dzawrt-mm \
+         /etc/hotplug.d/net/99-dzawrt-mm \
+         /etc/rc.d/S99dzawrt-mm-autofix; do
+  grep -qxF "$f" "$R/etc/sysupgrade.conf" 2>/dev/null || \
+    echo "$f" >> "$R/etc/sysupgrade.conf"
+done
+[ -x "$R/usr/sbin/dzawrt-mm-usbmode" ] && \
+  "$R/usr/sbin/dzawrt-mm-usbmode" "$R/etc/usb-mode.json" >/dev/null 2>&1
+exit 0
+'''
+
 STRIP_PREFIXES = ('root/dzawrt-apps/', 'root/wwand-packages/')
 STRIP_FILES = ('root/dzawrt-apps', 'root/wwand-packages',
                'etc/uci-defaults/99-zz-dzawrt-apps',
@@ -183,7 +223,11 @@ STRIP_FILES = ('root/dzawrt-apps', 'root/wwand-packages',
                'etc/uci-defaults/97-dzawrt-wwan-autofix',
                'etc/hotplug.d/usbmisc/99-dzawrt-wwan',
                'etc/hotplug.d/net/99-dzawrt-wwan',
-               'etc/rc.d/S99dzawrt-wwan-autofix') + AUTOFIX_FILES
+               'etc/rc.d/S99dzawrt-wwan-autofix',
+               'etc/uci-defaults/97-dzawrt-mm-autofix',
+               'etc/hotplug.d/usbmisc/99-dzawrt-mm',
+               'etc/hotplug.d/net/99-dzawrt-mm',
+               'etc/rc.d/S99dzawrt-mm-autofix') + AUTOFIX_FILES + MM_AUTOFIX_FILES
 
 
 def bool_arg(value):
@@ -299,6 +343,9 @@ def plan(version, nikki, openclash, tomato, manajer_modem):
         if wwand else [],
         'wwan_autofix': wwand,
         'wwan_autofix_file': list(AUTOFIX_FILES) if wwand else [],
+        'mm_autofix': manajer_modem == 'modemmanager',
+        'mm_autofix_file': list(MM_AUTOFIX_FILES)
+        if manajer_modem == 'modemmanager' else [],
     }
 
 
@@ -351,7 +398,7 @@ def collect(version, nikki, openclash, tomato, manajer_modem):
     return files, wwand_files
 
 
-def plant(rootfs_path, files, wwand_files):
+def plant(rootfs_path, files, wwand_files, mm_autofix=False):
     """Tulis ulang rootfs: buang tanam lama, tanam yang terpilih."""
     rootfs_path = pathlib.Path(rootfs_path)
     tmp = rootfs_path.with_suffix('.apps.tmp.gz')
@@ -398,10 +445,23 @@ def plant(rootfs_path, files, wwand_files):
             info.size = len(script)
             info.mode = 0o755
             dst.addfile(info, io.BytesIO(script))
+        if mm_autofix:
+            for rel in MM_AUTOFIX_FILES:
+                data = (MM_AUTOFIX_DIR / rel).read_bytes()
+                info = tarfile.TarInfo(rel)
+                info.size = len(data)
+                info.mode = 0o755
+                dst.addfile(info, io.BytesIO(data))
+            script = MM_AUTOFIX_SETUP.encode()
+            info = tarfile.TarInfo(
+                'etc/uci-defaults/97-dzawrt-mm-autofix')
+            info.size = len(script)
+            info.mode = 0o755
+            dst.addfile(info, io.BytesIO(script))
     tmp.replace(rootfs_path)
 
 
-def gate(rootfs_path, files, wwand_files):
+def gate(rootfs_path, files, wwand_files, mm_autofix=False):
     """Gerbang sandbox: isi tanam benar-benar ada dan sehat."""
     with tarfile.open(rootfs_path, 'r:gz') as tar:
         members = {m.name.lstrip('./'): m for m in tar.getmembers()}
@@ -415,10 +475,17 @@ def gate(rootfs_path, files, wwand_files):
                 assert members[rel].mode & 0o111, rel
             else:
                 assert rel not in members, rel
+        for rel in MM_AUTOFIX_FILES:
+            if mm_autofix:
+                assert rel in members, rel
+                assert members[rel].mode & 0o111, rel
+            else:
+                assert rel not in members, rel
         for script in ('etc/uci-defaults/99-zz-dzawrt-apps',
                        'etc/uci-defaults/98-dzawrt-wwand',
-                       'etc/uci-defaults/97-dzawrt-wwan-autofix') + \
-                AUTOFIX_FILES:
+                       'etc/uci-defaults/97-dzawrt-wwan-autofix',
+                       'etc/uci-defaults/97-dzawrt-mm-autofix') + \
+                AUTOFIX_FILES + MM_AUTOFIX_FILES:
             member = members.get(script)
             if member is None:
                 continue
@@ -448,8 +515,9 @@ def main(argv=None):
         return 0
     files, wwand_files = collect(a.version, a.nikki, a.openclash,
                                  a.tomato, a.manajer_modem)
-    plant(a.rootfs, files, wwand_files)
-    gate(a.rootfs, files, wwand_files)
+    mm_autofix = a.manajer_modem == 'modemmanager'
+    plant(a.rootfs, files, wwand_files, mm_autofix)
+    gate(a.rootfs, files, wwand_files, mm_autofix)
     print(f'{len(files)} file aplikasi + {len(wwand_files)} file wwand '
           f'tertanam di {a.rootfs}')
     return 0
