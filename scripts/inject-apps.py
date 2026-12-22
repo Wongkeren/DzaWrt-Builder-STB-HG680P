@@ -6,7 +6,7 @@ otomatis beralih ke ModemManager beserta auto-fix-nya. AdGuard cabang 24:
 LuCI AdGuard Home 24 buatan DzaWrt 1.0.2-r1 vendor .ipk tertanam (feed
 resmi 24 tidak punya luci-app-adguardhome); cabang 25 LuCI resmi via ASU."""
 import argparse, base64, binascii, gzip, hashlib, io, json, pathlib
-import subprocess, sys, tarfile, urllib.request
+import re, subprocess, sys, tarfile, urllib.request
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 UA = {'User-Agent': 'DzaWrt-Builder/1.0'}
@@ -300,10 +300,10 @@ def manajer_efektif(version, manajer_modem):
 
 
 def validate(version, nikki, openclash, manajer_modem):
-    """Versi didukung 24.10.8/25.12.7 saja."""
-    if version not in ('24.10.8', '25.12.7'):
+    """Cabang 24.10/25.12, patch berapa pun hasil deteksi."""
+    if not re.fullmatch(r'(24\.10|25\.12)\.\d+', version):
         sys.exit(f'Versi OpenWrt {version} tidak didukung. '
-                 'Pilih 24.10.8 atau 25.12.7.')
+                 'Pilih cabang 24.10 atau 25.12.')
 
 
 def vendor_files(subdir):

@@ -5,8 +5,8 @@ on:
       version:
         description: Versi OpenWrt
         type: choice
-        default: '25.12.7'
-        options: ['25.12.7', '24.10.8']
+        default: '25.12'
+        options: ['25.12', '24.10']
       partition_mib:
         description: Partisi rootfs MiB
         type: choice
@@ -55,7 +55,7 @@ on:
         type: boolean
         default: false
       manajer_modem:
-        description: Manajer modem (wwand hanya 25.12.7; 24.10.8 otomatis ModemManager)
+        description: Manajer modem (wwand hanya cabang 25.12; 24.10.8 otomatis ModemManager)
         type: choice
         default: 'wwand'
         options: ['wwand', 'modemmanager']
