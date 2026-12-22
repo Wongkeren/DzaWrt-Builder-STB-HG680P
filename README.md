@@ -20,14 +20,14 @@ Build berjalan sepenuhnya di GitHub Actions. Satu kali klik menghasilkan image f
 | `partition_mib` | choice | `1536` | Partisi rootfs MiB: 1024 / 1536 / 2048 / 3072 / 4096 |
 | `sumber_kernel` | choice | `ophub` | Sumber kernel: `ophub` (kernel_stable, bawaan) atau `flippy` (kernel seri Flippy, tag kernel_flippy) |
 | `kernel` | choice | `6.12.y` | Cabang kernel lengkap sesuai asset upstream kedua sumber (ophub kernel_stable dan Flippy kernel_flippy): 6.18.y / 6.12.y (bawaan) / 6.6.y / 6.1.y / 5.15.y / 5.10.y / 5.4.y. Bawaan 6.12.y yang terbukti boot; cabang lain belum terbukti boot di HG680P, uji microSD dulu |
-| `wifi_internal` | boolean | `true` | WiFi internal: AP DzaWrt aktif habis flash. Mati = tanpa package WiFi dan tanpa patch wifi-on |
+| `wifi_internal` | boolean | `true` | WiFi internal pantat putih RTL8188FU + pantat hitam RTL8189ES/FS: AP DzaWrt aktif habis flash. Mati = tanpa package WiFi, tanpa patch wifi-on, tanpa compile driver 8189es/fs |
 | `nikki` | boolean | `false` | Nikki + mihomo-meta (24.10 v1.27.0 .ipk, 25 .apk) |
 | `openclash` | boolean | `false` | OpenClash 0.48.002 + core mihomo 1.19.35 (24 .ipk, 25 .apk) |
-| `tomato` | boolean | `false` | Tomato Tunnel 1.8.2 + add-on xray (25 .apk, 24 .ipk) |
+| `tomato` | boolean | `false` | Tomato Tunnel 1.8.2 + tambahan xray (25 .apk, 24 .ipk) |
 | `adguard` | boolean | `false` | AdGuard Home dari feed resmi OpenWrt lewat ASU |
 | `panel_dzawrt` | boolean | `true` | Panel DzaWrt |
-| `jarviswrt` | boolean | `false` | JarvisWrt (remote OpenWrt, switch tetap OFF) |
-| `optimasi_starlink` | boolean | `false` | Optimasi Starlink (dibuat oleh DzaWrt, master OFF) |
+| `jarviswrt` | boolean | `false` | JarvisWrt (remote OpenWrt, saklar tetap OFF) |
+| `optimasi_starlink` | boolean | `false` | Optimasi Starlink (dibuat oleh DzaWrt, saklar utama OFF) |
 | `manajer_modem` | choice | `wwand` | `wwand` (hanya 25.12.6) atau `modemmanager`; tidak pernah dua-duanya |
 
 - **Modem 4G/5G USB + adapter**: package dasar tertanam usb-modeswitch, QMI/MBIM/NCM/Huawei-NCM/CDC-Ether/RNDIS/CDC-Subset/CDC-EEM/Sierra/HSO, serial option/wwan/qualcomm/sierrawireless, ACM, uqmi/umbim, luci-proto-qmi/mbim/ncm, comgt/chat/sms-tool, rmnet (wwand), dan MHI (bus/pci-generic/net/wwan-ctrl/wwan-mbim) untuk modul PCIe. **Adapter mandiri LAN-to-LAN** (modem/CPE keluar port LAN): STB hanya satu port LAN, jadi colok lewat adapter USB-LAN — interface `tether_eth1` DHCP metric 20 zona wan sudah disiapkan; tethering HP USB `tether_usb0` juga DHCP. Batas jujur: driver kernel akhir mengikuti kernel ophub/Flippy terpilih, modem 5G tertentu butuh daya USB cukup dan mode USB yang benar di modulnya; belum teruji di semua modem/adapter asli.
@@ -42,11 +42,12 @@ Build berjalan sepenuhnya di GitHub Actions. Satu kali klik menghasilkan image f
 ## Cara kerja
 
 1. Rootfs OpenWrt armsr/armv8 diminta dari ASU resmi OpenWrt melalui `scripts/build-hg680p-rootfs.py`, dengan paket dasar DzaWrt termasuk `dnsmasq-full`, `coreutils-base64`, dan `coreutils-timeout`, ditambah dependensi aplikasi terpilih saja (Nikki, OpenClash, Tomato, AdGuard Home, ModemManager) dan tanpa package WiFi/wwand bila pilihan itu mati.
-2. Patch wifi-on ditanam hanya bila `wifi_internal` menyala: AP internal aktif sendiri habis flash, SSID `DzaWrt`, aman bila radio belum terdeteksi (menunggu lewat hotplug; sekali berhasil, WiFi pilihan pengguna tidak dinyalakan ulang).
+2. Patch wifi-on ditanam hanya bila `wifi_internal` menyala: AP internal aktif sendiri habis flash, SSID `DzaWrt`, aman bila radio belum terdeteksi (menunggu lewat hotplug; sekali berhasil, WiFi pilihan pengguna tidak dinyalakan ulang). Autoload `etc/modules.d` berurutan: `10-cfg80211` (rfkill/cfg80211/mac80211), `20-usb-wifi` (rtl8xxxu pantat putih), `30-sdio-wifi` (8189es/8189fs pantat hitam).
 3. Package DzaWrt terpilih (panel DzaWrt, JarvisWrt, Optimasi Starlink) diambil dari Release Builder Package OpenWrt per versi yang sama (`latest-package-<versi>`; `.ipk` untuk 24.10.8, `.apk` untuk 25.12.6), diverifikasi SHA256, ditanam ke rootfs, dan terpasang offline saat boot pertama. Bila Release package belum ada, build tetap lanjut dengan peringatan di log.
 4. Aplikasi terpilih (Nikki, OpenClash + core mihomo ke `/etc/openclash/core/clash_meta`, Tomato + xray) diunduh dari upstream dengan SHA256 terpaku, ditanam ke `/root/dzawrt-apps/`, dan terpasang offline saat boot pertama. AdGuard Home masuk lewat ASU. modemdata selalu ikut pada cabang 25; wwand tertanam bila manajer modem `wwand`. Keduanya berasal dari package vendor base64 (`*.apk.b64` di repo) yang di-decode menjadi .apk dan diverifikasi SHA256-nya saat build sebelum ditanam.
-5. Sebelum packaging, `scripts/cek-kernel.py` memastikan asset kernel sumber+cabang terpilih ada di Release ophub/kernel (tag `kernel_stable` untuk ophub, `kernel_flippy` untuk Flippy) dan mencatat nama file + SHA256 upstream ke log build; build gagal jelas bila asset tidak ada. Rootfs lalu dipaketkan untuk board HG680P `s905x` dengan kernel pilihan itu.
-6. Image diverifikasi, dihitung SHA256-nya, lalu diterbitkan ke Release terpisah per kernel `latest-hg680p-<sumber>-<cabang>` (mis. `latest-hg680p-ophub-6.12`, `latest-hg680p-flippy-6.12`); build kernel lain tidak menghapus Release kernel ini, hanya build sukses sumber+cabang yang sama yang mengganti isinya, dengan catatan isi build terpilih, update, kelemahan/belum teruji, serta syarat dan langkah pasang.
+5. Bila `wifi_internal` menyala, `scripts/build-8189.py` meng-compile driver pantat hitam `8189es.ko` + `8189fs.ko` dari source publik GPL-2.0 `jwrdegoede/rtl8189ES_linux` (branch master untuk ES, branch rtl8189fs untuk FS, commit + SHA256 archive terpaku) mengikuti header kernel sumber+cabang terpilih, dengan vermagic diverifikasi sama persis dengan modul bawaan kernel itu dan EXPORT_SYMBOL dinonaktifkan agar kedua modul tidak bentrok simbol `rtw_*`; hanya chip yang benar-benar ada yang bind lewat ID SDIO-nya. Compile gagal = build gagal jelas, bukan image tanpa driver. Sesudah packaging, `scripts/inject-8189-image.py` menanam kedua modul ke partisi rootfs image (packaging mengganti `lib/modules`) beserta baris `modules.dep`/`modules.alias`, lalu membacanya kembali sebagai gerbang.
+6. Sebelum packaging, `scripts/cek-kernel.py` memastikan asset kernel sumber+cabang terpilih ada di Release ophub/kernel (tag `kernel_stable` untuk ophub, `kernel_flippy` untuk Flippy) dan mencatat nama file + SHA256 upstream ke log build; build gagal jelas bila asset tidak ada. Rootfs lalu dipaketkan untuk board HG680P `s905x` dengan kernel pilihan itu.
+7. Image diverifikasi, dihitung SHA256-nya, lalu diterbitkan ke Release terpisah per kernel `latest-hg680p-<sumber>-<cabang>` (mis. `latest-hg680p-ophub-6.12`, `latest-hg680p-flippy-6.12`); build kernel lain tidak menghapus Release kernel ini, hanya build sukses sumber+cabang yang sama yang mengganti isinya, dengan catatan isi build terpilih, update, kelemahan/belum teruji, serta syarat dan langkah pasang.
 
 ## Cara pakai
 
@@ -56,7 +57,7 @@ Build berjalan sepenuhnya di GitHub Actions. Satu kali klik menghasilkan image f
 4. Unduh image dari **Releases** sesuai kernel (`latest-hg680p-ophub-6.12`, `latest-hg680p-flippy-6.12`, dst.), verifikasi SHA256, lalu flash sesuai prosedur perangkat Anda.
 5. Buka LuCI di `http://192.168.1.1`, login dengan user `root` dan password `root`, lalu **wajib langsung ganti password root** sebelum perangkat dipakai.
 
-## Syarat dan langkah flash (pemula, step by step)
+## Syarat dan langkah flash (pemula, langkah demi langkah)
 
 Syarat: STB HG680P (Amlogic S905X), microSD kosong untuk uji pertama, kabel LAN, PC/HP untuk membuka LuCI, dan cadangan konfigurasi lama. Image ini khusus HG680P, jangan dipasang di STB lain.
 
@@ -74,9 +75,9 @@ Langkah berurutan:
 
 - Yang diflash hanya image `.img.gz` hasil packaging. Rootfs saja bukan image flash.
 - Kernel Flippy adalah pilihan tambahan berdampingan dengan ophub, bukan pengganti: Flippy 6.12.123 terbukti boot dari microSD sampai LuCI di HG680P asli pada 2026-12-21 (boot pertama ditunggu beberapa menit). Cabang selain 6.12.y (termasuk 6.18.y terbaru dan cabang lama 5.15.y/5.10.y/5.4.y) belum terbukti boot di HG680P asli. Uji image-nya di microSD dulu, jangan langsung eMMC; bila gagal boot, cabut microSD dan build ulang dengan cabang 6.12.y.
-- WiFi internal pantat putih RTL8188FU: autoload driver `etc/modules.d` (rfkill/cfg80211/mac80211/rtl8xxxu) tertanam bila `wifi_internal` menyala. Kernel ophub/Flippy sama-sama membawa `rtl8xxxu.ko`, tetapi tanpa entri modules.d phy tidak muncul dan menu Wireless LuCI hilang (terbukti Flippy 2026-12-21, sudah diperbaiki, hasil sesudah perbaikan belum teruji hardware). Varian pantat hitam RTL8189ES/FS belum didukung di builder GitHub: modul 8189fs/8189es tidak ada di tarball kernel ophub/Flippy.
+- WiFi internal pantat putih RTL8188FU: autoload driver `etc/modules.d` (rfkill/cfg80211/mac80211/rtl8xxxu) tertanam bila `wifi_internal` menyala. Kernel ophub/Flippy sama-sama membawa `rtl8xxxu.ko`, tetapi tanpa entri modules.d phy tidak muncul dan menu Wireless LuCI hilang (terbukti Flippy 2026-12-21, sudah diperbaiki, hasil sesudah perbaikan belum teruji hardware). Varian pantat hitam RTL8189ES/FS: modul 8189es/8189fs tidak ada di tarball kernel ophub/Flippy, jadi builder meng-compile-nya sendiri mengikuti kernel terpilih dan menanamnya ke image dengan autoload `30-sdio-wifi`. Compile kedua modul terbukti di sandbox untuk ophub dan Flippy cabang 6.12 (vermagic sama persis); cabang lain di-compile dengan cara yang sama saat build dan build gagal jelas bila compile-nya gagal, tetapi belum terbukti compile maupun hardware. Pantat hitam belum teruji di STB asli, termasuk radio/AP/stabilitas: uji microSD dulu, cek menu Network > Wireless dan SSID DzaWrt.
 - Tiny File Manager tertanam di semua image (menu NAS > Tiny File Manager, dependensi php8 dari rootfs). Login bawaan admin/admin dan user/12345 (user read-only) wajib langsung diganti.
-- Package DzaWrt boot pertama dipasang satu-satu, diverifikasi, lalu rpcd/uhttpd di-restart agar objek ubus package LuCI (mis. Optimasi Starlink) terdaftar (perbaikan RPCError Object not found 2026-12-21); gagal pasang dicoba lagi boot berikutnya, log di `/root/dzawrt-packages/install.log`.
+- Package DzaWrt boot pertama dipasang satu-satu, diverifikasi, lalu rpcd/uhttpd dimulai ulang agar objek ubus package LuCI (mis. Optimasi Starlink) terdaftar (perbaikan RPCError Object not found 2026-12-21); gagal pasang dicoba lagi boot berikutnya, log di `/root/dzawrt-packages/install.log`.
 - Build yang sukses di GitHub bukan jaminan boot di semua unit. Boot, WiFi internal, modem, tethering, dan pemasangan aplikasi/package saat boot pertama tetap wajib diuji di perangkat asli sebelum dipakai harian (log di `/root/dzawrt-apps/install.log` dan `/root/dzawrt-packages/install.log`).
 - Nikki/OpenClash ikut di 24 lewat .ipk upstream dan di 25 lewat .apk; modemdata dan wwand hanya cabang 25 (.apk), jadi pada 24.10.8 modemdata dilewati dan manajer modemnya ModemManager.
 - AdGuard Home perlu pengaturan port DNS/web UI agar tidak bentrok dengan dnsmasq-full (53) dan LuCI (80).
@@ -94,7 +95,7 @@ Pertanyaan, laporan masalah, dan permintaan fitur silakan dibuka melalui tab **I
 
 ## Optimasi Starlink (dibuat oleh DzaWrt)
 
-Package `optimasi-starlink` + `luci-app-optimasi-starlink` 1.0-r1, pilihan bawaan mati, master switch OFF. Setiap optimasi bisa ON/OFF sendiri: SQM cake, DNS Google + Quad9 (dilewati bila AdGuard Home aktif), rute dish siap bypass, MTU aman, pantau dish. Menu LuCI Services → Optimasi Starlink, bahasa Indonesia. Kelemahan: kecepatan SQM wajib disesuaikan paket Starlink; pantau dish hanya cek jangkauan 192.168.100.1, bukan telemetri resmi; belum terbukti di hardware Starlink asli.
+Package `optimasi-starlink` + `luci-app-optimasi-starlink` 1.0-r1, pilihan bawaan mati, saklar utama OFF. Setiap optimasi bisa ON/OFF sendiri: SQM cake, DNS Google + Quad9 (dilewati bila AdGuard Home aktif), rute dish siap bypass, MTU aman, pantau dish. Menu LuCI Services → Optimasi Starlink, bahasa Indonesia. Kelemahan: kecepatan SQM wajib disesuaikan paket Starlink; pantau dish hanya cek jangkauan 192.168.100.1, bukan telemetri resmi; belum terbukti di hardware Starlink asli.
 
 JarvisWrt terpilih: package Tailscale terpasang otomatis, saklar Remote tetap OFF, login manual dengan `tailscale up`.
 

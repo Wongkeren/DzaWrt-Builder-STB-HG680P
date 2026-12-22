@@ -310,7 +310,7 @@ def main():
                      'JarvisWrt', 'Optimasi-Starlink',
                      'Optimasi Starlink=ya', 'ModemManager',
                      'modemdata: ya', '## Update / isi',
-                     '## Syarat dan langkah pasang (step by step)',
+                     '## Syarat dan langkah pasang (langkah demi langkah)',
                      '## Kelemahan / belum teruji',
                      'user `root` password `root`',
                      'wajib langsung ganti password root',
