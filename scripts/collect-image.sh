@@ -41,7 +41,7 @@ case "$version" in
   *) modemdata="tidak (hanya .apk cabang 25, dilewati di $version)" ;;
 esac
 if [ "$manajer_modem" = "wwand" ]; then
-  manajer_teks="wwand (tertanam, terpasang offline saat boot pertama)"
+  manajer_teks="wwand (tertanam, terpasang offline saat boot pertama, auto-fix USB path dan usb-mode cleaner aktif sendiri)"
 else
   manajer_teks="ModemManager (package resmi ASU)"
 fi

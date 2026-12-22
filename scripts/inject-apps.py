@@ -134,10 +134,56 @@ fi
 exit 0
 '''
 
+# Auto-fix wwand DzaWrt: file yang sama dengan menu Auto-Fix panel,
+# ditanam langsung ke image hanya bila manajer modem wwand dipilih.
+# Tetap masuk walau panel dimatikan, agar deteksi modem maksimal.
+AUTOFIX_DIR = ROOT / 'openwrt/hg680p/wwan-autofix'
+AUTOFIX_FILES = (
+    'usr/sbin/dzawrt-wwan-autofix',
+    'usr/sbin/dzawrt-wwan-usbmode',
+    'usr/sbin/dzawrt-wwan-tool',
+    'etc/init.d/dzawrt-wwan-autofix',
+    'etc/hotplug.d/usb/99-dzawrt-wwan',
+)
+AUTOFIX_SETUP = '''#!/bin/sh
+# DzaWrt - aktifkan auto-fix wwand tertanam (idempotent, boot pertama).
+R="${DZAWRT_ROOT:-}"
+mkdir -p "$R/root/.dzawrt-files/wwan" "$R/etc/hotplug.d/usbmisc" \
+  "$R/etc/hotplug.d/net" "$R/etc/rc.d"
+for f in usr/sbin/dzawrt-wwan-autofix usr/sbin/dzawrt-wwan-usbmode \
+         usr/sbin/dzawrt-wwan-tool etc/init.d/dzawrt-wwan-autofix \
+         etc/hotplug.d/usb/99-dzawrt-wwan; do
+  [ -f "$R/$f" ] && chmod 755 "$R/$f"
+done
+ln -sf "$R/etc/hotplug.d/usb/99-dzawrt-wwan" \
+  "$R/etc/hotplug.d/usbmisc/99-dzawrt-wwan"
+ln -sf "$R/etc/hotplug.d/usb/99-dzawrt-wwan" \
+  "$R/etc/hotplug.d/net/99-dzawrt-wwan"
+ln -sf ../init.d/dzawrt-wwan-autofix \
+  "$R/etc/rc.d/S99dzawrt-wwan-autofix"
+touch "$R/etc/sysupgrade.conf"
+for f in /usr/sbin/dzawrt-wwan-usbmode /usr/sbin/dzawrt-wwan-autofix \
+         /usr/sbin/dzawrt-wwan-tool /etc/init.d/dzawrt-wwan-autofix \
+         /etc/hotplug.d/usb/99-dzawrt-wwan \
+         /etc/hotplug.d/usbmisc/99-dzawrt-wwan \
+         /etc/hotplug.d/net/99-dzawrt-wwan \
+         /etc/rc.d/S99dzawrt-wwan-autofix; do
+  grep -qxF "$f" "$R/etc/sysupgrade.conf" 2>/dev/null || \
+    echo "$f" >> "$R/etc/sysupgrade.conf"
+done
+[ -x "$R/usr/sbin/dzawrt-wwan-usbmode" ] && \
+  "$R/usr/sbin/dzawrt-wwan-usbmode" "$R/etc/usb-mode.json" >/dev/null 2>&1
+exit 0
+'''
+
 STRIP_PREFIXES = ('root/dzawrt-apps/', 'root/wwand-packages/')
 STRIP_FILES = ('root/dzawrt-apps', 'root/wwand-packages',
                'etc/uci-defaults/99-zz-dzawrt-apps',
-               'etc/uci-defaults/98-dzawrt-wwand')
+               'etc/uci-defaults/98-dzawrt-wwand',
+               'etc/uci-defaults/97-dzawrt-wwan-autofix',
+               'etc/hotplug.d/usbmisc/99-dzawrt-wwan',
+               'etc/hotplug.d/net/99-dzawrt-wwan',
+               'etc/rc.d/S99dzawrt-wwan-autofix') + AUTOFIX_FILES
 
 
 def bool_arg(value):
@@ -251,6 +297,8 @@ def plan(version, nikki, openclash, tomato, manajer_modem):
         'wwand_file': [vendor_apk_name(p)
                        for p in vendor_files('wwand-packages')]
         if wwand else [],
+        'wwan_autofix': wwand,
+        'wwan_autofix_file': list(AUTOFIX_FILES) if wwand else [],
     }
 
 
@@ -338,6 +386,18 @@ def plant(rootfs_path, files, wwand_files):
             info.size = len(script)
             info.mode = 0o755
             dst.addfile(info, io.BytesIO(script))
+            for rel in AUTOFIX_FILES:
+                data = (AUTOFIX_DIR / rel).read_bytes()
+                info = tarfile.TarInfo(rel)
+                info.size = len(data)
+                info.mode = 0o755
+                dst.addfile(info, io.BytesIO(data))
+            script = AUTOFIX_SETUP.encode()
+            info = tarfile.TarInfo(
+                'etc/uci-defaults/97-dzawrt-wwan-autofix')
+            info.size = len(script)
+            info.mode = 0o755
+            dst.addfile(info, io.BytesIO(script))
     tmp.replace(rootfs_path)
 
 
@@ -349,8 +409,16 @@ def gate(rootfs_path, files, wwand_files):
             assert f'root/dzawrt-apps/{name}' in members, name
         for name in wwand_files:
             assert f'root/wwand-packages/{name}' in members, name
+        for rel in AUTOFIX_FILES:
+            if wwand_files:
+                assert rel in members, rel
+                assert members[rel].mode & 0o111, rel
+            else:
+                assert rel not in members, rel
         for script in ('etc/uci-defaults/99-zz-dzawrt-apps',
-                       'etc/uci-defaults/98-dzawrt-wwand'):
+                       'etc/uci-defaults/98-dzawrt-wwand',
+                       'etc/uci-defaults/97-dzawrt-wwan-autofix') + \
+                AUTOFIX_FILES:
             member = members.get(script)
             if member is None:
                 continue
