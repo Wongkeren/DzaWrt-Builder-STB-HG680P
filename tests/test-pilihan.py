@@ -166,6 +166,25 @@ def main():
     assert plan['tanam_aplikasi']['wwan_autofix'] is False
     print('PASS ipk-24-wwand-otomatis-modemmanager')
 
+    # 5b. AdGuard: cabang 24 inti saja di ASU + LuCI DzaWrt 1.0.2-r1
+    #     vendor tertanam; cabang 25 LuCI resmi; off bersih.
+    plan = dry_plan('--version', '24.10.8', '--adguard', 'true')
+    assert 'adguardhome' in plan['packages_asu']
+    assert 'luci-app-adguardhome' not in plan['packages_asu']
+    tanam = plan['tanam_aplikasi']
+    assert tanam['adguard_luci'] == 'dzawrt-24'
+    assert tanam['adguard_luci_file'] == [
+        'luci-app-adguardhome_1.0.2-r1_all.ipk']
+    plan = dry_plan('--version', '25.12.6', '--adguard', 'true')
+    assert 'adguardhome' in plan['packages_asu']
+    assert 'luci-app-adguardhome' in plan['packages_asu']
+    assert plan['tanam_aplikasi']['adguard_luci'] == 'resmi-25'
+    assert plan['tanam_aplikasi']['adguard_luci_file'] == []
+    plan = dry_plan('--version', '24.10.8')
+    assert 'adguardhome' not in plan['packages_asu']
+    assert plan['tanam_aplikasi']['adguard_luci'] is None
+    print('PASS adguard-24-luci-dzawrt-25-resmi')
+
     # 6. Filter package tertanam (unit select_assets + semua mati
     #    tanpa unduh release, tanam lama dibuang).
     mod = load_module('inject_packages', PACKAGES)

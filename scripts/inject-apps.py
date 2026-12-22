@@ -2,7 +2,9 @@
 """Tanam aplikasi pilihan + modemdata + wwand ke rootfs, dipasang offline saat boot pertama.
 Unduhan SHA256 terpaku; vendor di repo teks base64 (*.apk.b64), di-decode + diverifikasi saat tanam.
 modemdata/wwand hanya .apk 25: modemdata dilewati di 24, wwand di 24
-otomatis beralih ke ModemManager beserta auto-fix-nya."""
+otomatis beralih ke ModemManager beserta auto-fix-nya. AdGuard cabang 24:
+LuCI AdGuard Home 24 buatan DzaWrt 1.0.2-r1 vendor .ipk tertanam (feed
+resmi 24 tidak punya luci-app-adguardhome); cabang 25 LuCI resmi via ASU."""
 import argparse, base64, binascii, gzip, hashlib, io, json, pathlib
 import subprocess, sys, tarfile, urllib.request
 
@@ -69,7 +71,13 @@ OPENCLASH_CORE = ('mihomo-linux-arm64-v1.19.35.gz', MIHOMO_GZ_URL,
 
 # Vendor di repo teks base64 (*.apk.b64); SHA256 terpaku = hash isi
 # .apk hasil decode, tidak cocok = build gagal.
+# LuCI AdGuard Home 24 buatan DzaWrt (repo LuCI-AdGuardHome-24) 1.0.2-r1.
+ADGUARD_LUCI_24 = ('luci-app-adguardhome_1.0.2-r1_all.ipk',
+                   '3aaccaff475d5db5c0d5c27e5e8243e9790282a3f6b553b695365d7cff09025c')
 VENDOR_SHA256 = {
+    'adguard-luci-vendor': {
+        ADGUARD_LUCI_24[0]: ADGUARD_LUCI_24[1],
+    },
     'dzawrt-apps-vendor': {
         'luci-app-modemdata-1.0.32-r20260709.apk':
             '9842b779b2218d6a73dde70bbd4569d98fc3047ba139c951b8c374edc93d8132',
@@ -259,15 +267,15 @@ def validate(version, nikki, openclash, manajer_modem):
 
 
 def vendor_files(subdir):
-    """File teks base64 vendor di repo (*.apk.b64), terurut."""
+    """File teks base64 vendor di repo (*.apk.b64/*.ipk.b64), terurut."""
     folder = ROOT / 'files/root' / subdir
-    return sorted(folder.glob('*.apk.b64'))
+    return sorted(folder.glob('*.apk.b64')) + sorted(folder.glob('*.ipk.b64'))
 
 
 def vendor_apk_name(path):
-    """Nama .apk tujuan tanam dari nama file *.apk.b64."""
+    """Nama package tujuan tanam dari nama file *.apk.b64/*.ipk.b64."""
     name = pathlib.Path(path).name
-    assert name.endswith('.apk.b64'), name
+    assert name.endswith(('.apk.b64', '.ipk.b64')), name
     return name[:-len('.b64')]
 
 
@@ -306,7 +314,7 @@ def load_vendor(subdir):
     return {vendor_apk_name(p): decode_vendor(p) for p in paths}
 
 
-def plan(version, nikki, openclash, tomato, manajer_modem):
+def plan(version, nikki, openclash, tomato, manajer_modem, adguard=False):
     """Rencana tanam tanpa jaringan (untuk dry-run dan uji)."""
     validate(version, nikki, openclash, manajer_modem)
     unduhan = []
@@ -329,6 +337,7 @@ def plan(version, nikki, openclash, tomato, manajer_modem):
         key = 'tomato_apk' if is25(version) else 'tomato_ipk'
         unduhan += [{'aplikasi': 'tomato', 'file': n, 'url': u, 'sha256': s}
                     for n, u, s in CATALOG[key]]
+    adguard_luci_24 = bool(adguard) and not is25(version)
     modemdata = is25(version)
     efektif = manajer_efektif(version, manajer_modem)
     wwand = efektif == 'wwand'
@@ -352,6 +361,10 @@ def plan(version, nikki, openclash, tomato, manajer_modem):
         'mm_autofix': efektif == 'modemmanager',
         'mm_autofix_file': list(MM_AUTOFIX_FILES)
         if efektif == 'modemmanager' else [],
+        'adguard': bool(adguard),
+        'adguard_luci': ('resmi-25' if adguard and is25(version)
+                         else 'dzawrt-24' if adguard_luci_24 else None),
+        'adguard_luci_file': [ADGUARD_LUCI_24[0]] if adguard_luci_24 else [],
     }
 
 
@@ -366,9 +379,9 @@ def download_pinned(name, url, sha256):
     return data
 
 
-def collect(version, nikki, openclash, tomato, manajer_modem):
+def collect(version, nikki, openclash, tomato, manajer_modem, adguard=False):
     """Unduh terpilih + baca vendor; kembalikan (files, wwand_files)."""
-    rencana = plan(version, nikki, openclash, tomato, manajer_modem)
+    rencana = plan(version, nikki, openclash, tomato, manajer_modem, adguard)
     files = {}
     for item in rencana['unduhan']:
         data = download_pinned(item['file'], item['url'], item['sha256'])
@@ -388,6 +401,11 @@ def collect(version, nikki, openclash, tomato, manajer_modem):
                     print(f'Nikki .ipk tertanam: {nama} sha256={sha}')
         else:
             files[item['file']] = data
+    if rencana['adguard_luci_file']:
+        for name, data in load_vendor('adguard-luci-vendor').items():
+            files[name] = data
+            print(f'LuCI AdGuard Home 24 DzaWrt tertanam (decode base64, '
+                  f'SHA256 terverifikasi): {name}')
     if rencana['modemdata']:
         for name, data in load_vendor('dzawrt-apps-vendor').items():
             files[name] = data
@@ -510,6 +528,7 @@ def main(argv=None):
     p.add_argument('--nikki', type=bool_arg, default=False)
     p.add_argument('--openclash', type=bool_arg, default=False)
     p.add_argument('--tomato', type=bool_arg, default=False)
+    p.add_argument('--adguard', type=bool_arg, default=False)
     p.add_argument('--manajer-modem', choices=('wwand', 'modemmanager'),
                    default='wwand')
     p.add_argument('--dry-run', action='store_true',
@@ -517,10 +536,10 @@ def main(argv=None):
     a = p.parse_args(argv)
     if a.dry_run:
         print(json.dumps(plan(a.version, a.nikki, a.openclash, a.tomato,
-                              a.manajer_modem), indent=2))
+                              a.manajer_modem, a.adguard), indent=2))
         return 0
     files, wwand_files = collect(a.version, a.nikki, a.openclash,
-                                 a.tomato, a.manajer_modem)
+                                 a.tomato, a.manajer_modem, a.adguard)
     mm_autofix = manajer_efektif(a.version, a.manajer_modem) == 'modemmanager'
     plant(a.rootfs, files, wwand_files, mm_autofix)
     gate(a.rootfs, files, wwand_files, mm_autofix)
