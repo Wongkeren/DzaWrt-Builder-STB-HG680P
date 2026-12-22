@@ -37,7 +37,7 @@ Build berjalan sepenuhnya di GitHub Actions. Satu kali klik menghasilkan image f
 - Aplikasi mati berarti benar-benar tidak ditanam. panel/JarvisWrt/Optimasi Starlink semua mati berarti Release package tidak diunduh sama sekali.
 - IP LAN bawaan `192.168.1.1`, hostname `Dza-Wrt`, zona waktu Asia/Jakarta. Login LuCI pertama: user `root`, password `root` — **wajib langsung ganti password root**.
 - Hasil berupa image bernama `dzawrt-hg680p-openwrt-<versi>-<ophub/flippy>-k<versi-kernel>-<tanggal>.img.gz` (nama dibedakan per sumber kernel agar unduhan ophub/Flippy tidak sama) terverifikasi gzip beserta `SHA256SUMS.txt` dan catatan Release yang menyebut isi build terpilih (versi/kernel/partisi/WiFi/aplikasi/manajer modem/modemdata), termasuk bagian **Kernel build ini** yang menguraikan sumber kernel terpilih (ophub atau Flippy sama-sama diuraikan), cabang dan versi persisnya, karakter serta beda kedua sumber kernel, status boot terbukti/belum, dan cara membandingkan kernel berbeda pada build berikutnya.
-- Tiap run menerbitkan Release baru bertag unik; Release lama tetap tersimpan di GitHub dan tidak dihapus.
+- Tiap run menerbitkan Release baru bertag unik; Release lama tetap tersimpan di GitHub; builder tidak pernah menghapus atau menimpa hasil apa pun, penghapusan hanya manual oleh pemilik repo.
 
 ## Cara kerja
 

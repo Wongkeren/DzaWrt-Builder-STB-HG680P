@@ -2,7 +2,7 @@
 set -euo pipefail
 # Cara pakai: publish-latest.sh <base-tag> <title> <notes-file> <artifact-prefix> <asset...>
 # Tiap run menerbitkan Release baru bertag unik (tanggal WIB + run id).
-# Release lama tidak pernah dihapus atau ditimpa, tersimpan di GitHub.
+# Release lama tidak pernah dihapus/ditimpa; penghapusan hanya manual pemilik repo.
 BASE="${1#latest-}"; TITLE="$2"; NOTES="$3"; shift 4
 [ "$#" -gt 0 ] || { echo "Tidak ada asset"; exit 1; }
 stamp="$(TZ=Asia/Jakarta date +%Y%m%d-%H%M%S)"
