@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-# Usage: publish-latest.sh <tag> <title> <notes-file> <artifact-prefix> <asset...>
+# Cara pakai: publish-latest.sh <tag> <title> <notes-file> <artifact-prefix> <asset...>
 TAG="$1"; TITLE="$2"; NOTES="$3"; PREFIX="$4"; shift 4
 [ "$#" -gt 0 ] || { echo "Tidak ada asset"; exit 1; }
 # Ganti release latest yang sama: lama terhapus, terbaru saja yang tinggal.

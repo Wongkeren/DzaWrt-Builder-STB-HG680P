@@ -162,7 +162,7 @@ def download_packages(version, dest, wanted=WANTED):
 
 
 def inject(rootfs_path, package_files, with_script=True):
-    """Tulis ulang rootfs.tar.gz dengan package + skrip first-boot."""
+    """Tulis ulang rootfs.tar.gz dengan package + skrip boot pertama."""
     rootfs_path = pathlib.Path(rootfs_path)
     tmp = rootfs_path.with_suffix('.tmp.gz')
     with tarfile.open(rootfs_path, 'r:gz') as src, \

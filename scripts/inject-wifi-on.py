@@ -10,10 +10,13 @@ REQUIRED = (
     'usr/lib/dzawrt/wifi-on.sh',
 )
 # Autoload rtl8xxxu (RTL8188FU putih): tanpa entri modules.d ini phy/menu Wireless hilang.
-# Modul 8189 (hitam) tidak ada di tarball kernel, belum didukung.
+# Modul 8189es/fs (hitam, SDIO) di-compile mengikuti kernel terpilih
+# (scripts/build-8189.py), ditanam ke image sesudah packaging.
+# Urutan: 10-cfg80211, 20-usb-wifi (putih), 30-sdio-wifi (hitam).
 MODULES_D = {
     'etc/modules.d/10-cfg80211': ('rfkill', 'cfg80211', 'mac80211'),
     'etc/modules.d/20-usb-wifi': ('rtl8xxxu',),
+    'etc/modules.d/30-sdio-wifi': ('8189es', '8189fs'),
 }
 
 
@@ -75,7 +78,7 @@ def gate(rootfs_path):
             if lines != list(modules):
                 sys.exit(f'Gerbang wifi-on gagal: {name} isi {lines}, '
                          f'seharusnya {list(modules)}')
-    print('Patch wifi-on + autoload rtl8xxxu tertanam, gerbang sandbox lulus')
+    print('Patch wifi-on + autoload rtl8xxxu/8189es/8189fs tertanam, gerbang lulus')
 
 
 def main(argv):

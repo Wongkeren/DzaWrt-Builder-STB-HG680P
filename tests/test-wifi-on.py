@@ -162,10 +162,12 @@ wireless.sta0.network=wan
         with tarfile.open(rootfs, 'r:gz') as tar:
             isi = {n: tar.extractfile(names[n]).read().decode().split()
                    for n in ('etc/modules.d/10-cfg80211',
-                             'etc/modules.d/20-usb-wifi')}
+                             'etc/modules.d/20-usb-wifi',
+                             'etc/modules.d/30-sdio-wifi')}
         assert isi['etc/modules.d/10-cfg80211'] == \
             ['rfkill', 'cfg80211', 'mac80211']
         assert isi['etc/modules.d/20-usb-wifi'] == ['rtl8xxxu']
+        assert isi['etc/modules.d/30-sdio-wifi'] == ['8189es', '8189fs']
         print('PASS tanam-rootfs-gerbang')
 
     print('Semua uji sandbox wifi-on lulus')

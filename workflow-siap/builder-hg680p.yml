@@ -23,7 +23,7 @@ on:
         default: '6.12.y'
         options: ['6.18.y', '6.12.y', '6.6.y', '6.1.y', '5.15.y', '5.10.y', '5.4.y']
       wifi_internal:
-        description: WiFi internal (AP DzaWrt aktif habis flash)
+        description: WiFi internal pantat putih+hitam (AP DzaWrt aktif habis flash)
         type: boolean
         default: true
       nikki:
@@ -47,11 +47,11 @@ on:
         type: boolean
         default: true
       jarviswrt:
-        description: JarvisWrt (remote OpenWrt, switch tetap OFF)
+        description: JarvisWrt (remote OpenWrt, saklar tetap OFF)
         type: boolean
         default: false
       optimasi_starlink:
-        description: Optimasi Starlink (dibuat oleh DzaWrt, master OFF)
+        description: Optimasi Starlink (dibuat oleh DzaWrt, saklar utama OFF)
         type: boolean
         default: false
       manajer_modem:
@@ -83,6 +83,12 @@ jobs:
           --manajer-modem '${{ inputs.manajer_modem }}'
       - name: Cek kernel upstream (SHA256 tercatat)
         run: python3 scripts/cek-kernel.py --sumber '${{ inputs.sumber_kernel }}' --kernel '${{ inputs.kernel }}'
+      - name: Compile driver WiFi pantat hitam 8189es/fs mengikuti kernel
+        if: ${{ inputs.wifi_internal }}
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq gcc-aarch64-linux-gnu bc e2fsprogs
+          python3 scripts/build-8189.py --sumber '${{ inputs.sumber_kernel }}' --kernel '${{ inputs.kernel }}' --out wifi-8189
       - name: Paketkan HG680P S905X
         uses: ophub/amlogic-s9xxx-openwrt@main
         with:

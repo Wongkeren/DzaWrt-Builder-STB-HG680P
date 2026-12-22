@@ -19,7 +19,7 @@ def notes(pilihan, kernel="6.12.y"):
         with gzip.open(img, "wb") as f:
             f.write(b"DzaWrt")
         env = {**os.environ, "PACKAGED_OUTPUTPATH": td,
-               "DZA_SKIP_VERIFY_BOOT": "1"}
+               "DZA_SKIP_VERIFY_BOOT": "1", "DZA_SKIP_8189": "1"}
         proc = subprocess.run(
             ["bash", str(ROOT / "scripts/collect-image.sh"),
              "25.12.6", kernel, "1536", pilihan],
@@ -72,6 +72,9 @@ def main():
     assert "kernel_flippy" in n and "SHA256" in n
     assert "Flippy 6.12.123 terbukti boot" in n
     assert "Tiny File Manager tertanam" in n and "rtl8xxxu" in n
+    assert "8189es" in n and "30-sdio-wifi" in n
+    assert n.startswith("Download: https://github.com/")
+    assert "releases/tag/latest-hg680p-flippy-6.12" in n.splitlines()[0]
     assert "microSD" in n
     # Uraian Flippy: karakter, beda dengan ophub, versi persis,
     # status boot terbukti 2026-12-21, rencana kernel berbeda.

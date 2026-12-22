@@ -17,7 +17,7 @@ TOMATO_BASE = ('https://github.com/dudul19/luci-app-tomato-tunnel/'
                'releases/download/v1.8.2/')
 
 # Katalog terpaku: (nama file, URL, sha256). Tomato dipilih per
-# format versi (.apk cabang 25, .ipk cabang 24), main + add-on xray.
+# format versi (.apk cabang 25, .ipk cabang 24), main + tambahan xray.
 
 # Nikki .ipk upstream cabang 24: tar release resmi, SHA256 tar dan
 # tiap .ipk di dalamnya terpaku. 24.10 = v1.27.0.

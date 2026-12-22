@@ -114,6 +114,12 @@ for f in dist/*.img.gz; do
 done
 ls -lh dist
 for f in dist/*.img.gz; do gzip -t "$f"; done
+# Driver 8189es/fs ditanam ke partisi rootfs image; WiFi menyala
+# berarti wajib ikut, folder compile tidak ada = build gagal jelas.
+if [ "$wifi_internal" = "true" ] && [ "${DZA_SKIP_8189:-}" != "1" ]; then
+  python3 "$(dirname "$0")/inject-8189-image.py" \
+    --modules "${DZA_8189_DIR:-wifi-8189}" dist/*.img.gz
+fi
 # Gerbang verifikasi boot: FAT32 wajib berisi zImage/uInitrd/DTB p212,
 # uEnv/extlinux menunjuk p212 + root=UUID. Gagal = Release tidak terbit.
 for f in dist/*.img.gz; do
@@ -133,6 +139,8 @@ for f in dist/*.img.gz; do
 done
 [ -n "$kernel_versi" ] || kernel_versi="$kernel (versi persis lihat nama file image dan log Cek kernel upstream)"
 {
+  echo "Download: https://github.com/${GITHUB_REPOSITORY:-Wongkeren/DzaWrt-Builder-STB-HG680P}/releases/tag/latest-hg680p-$sumber_kernel-${kernel%.y}"
+  echo
   echo "## Hasil build"
   echo
   echo "- Image firmware STB HG680P (Amlogic S905X), OpenWrt $version, kernel $sumber_kernel $kernel, partisi rootfs $partition_mib MiB."
@@ -168,20 +176,20 @@ done
     echo "- Kernel ophub stable (Release ophub/kernel tag kernel_stable) cabang $kernel; nama file dan SHA256 kernel upstream tercatat di log build langkah Cek kernel upstream."
   fi
   echo "- Rootfs dari ASU resmi OpenWrt (armsr/armv8), dipaketkan untuk board s905x, hostname Dza-Wrt, zona waktu Asia/Jakarta, dnsmasq-full, tethering USB."
-  [ "$wifi_internal" = "true" ] && echo "- Patch wifi-on DzaWrt: AP internal aktif sendiri habis flash dengan SSID DzaWrt, aman bila radio belum terdeteksi (menunggu lewat hotplug, sekali berhasil tidak menyalakan ulang WiFi pilihan pengguna). Autoload driver etc/modules.d (rfkill/cfg80211/mac80211/rtl8xxxu) tertanam: kernel ophub/Flippy sama-sama membawa rtl8xxxu.ko untuk RTL8188FU pantat putih, tetapi tanpa entri modules.d phy tidak muncul dan menu Wireless LuCI hilang (terbukti Flippy 2026-12-21, sudah diperbaiki; hasil sesudah perbaikan belum teruji hardware). Varian pantat hitam RTL8189ES/FS belum didukung: modul 8189fs/8189es tidak ada di tarball kernel ophub/Flippy."
+  [ "$wifi_internal" = "true" ] && echo "- Patch wifi-on DzaWrt: AP internal aktif sendiri habis flash dengan SSID DzaWrt, aman bila radio belum terdeteksi (menunggu lewat hotplug, sekali berhasil tidak menyalakan ulang WiFi pilihan pengguna). Autoload etc/modules.d berurutan: 10-cfg80211 (rfkill/cfg80211/mac80211), 20-usb-wifi (rtl8xxxu, RTL8188FU pantat putih, modul bawaan kernel), 30-sdio-wifi (8189es/8189fs, RTL8189ES/FS pantat hitam). Tanpa entri modules.d phy pantat putih tidak muncul dan menu Wireless LuCI hilang (terbukti Flippy 2026-12-21, sudah diperbaiki; hasil sesudah perbaikan belum teruji hardware). Modul 8189es/8189fs tidak ada di tarball kernel ophub/Flippy, jadi builder meng-compile-nya dari source publik GPL-2.0 jwrdegoede/rtl8189ES_linux (commit terpaku) mengikuti header kernel $sumber_kernel $kernel terpilih, vermagic diverifikasi sama persis dengan modul bawaan kernel itu, lalu ditanam ke partisi rootfs image; hanya chip yang benar-benar ada yang bind lewat ID SDIO-nya. Compile terbukti di sandbox untuk ophub dan Flippy cabang 6.12; cabang lain di-compile cara yang sama saat build dan build gagal jelas bila compile gagal, tetapi belum terbukti compile maupun hardware. Pantat hitam belum teruji di STB asli: uji microSD dulu, cek menu Network > Wireless dan SSID DzaWrt."
   echo "- Tiny File Manager tertanam (menu NAS > Tiny File Manager, dependensi php8 dari rootfs). Login bawaan admin/admin dan user/12345 (user read-only) wajib langsung diganti."
   if [ "$nikki" = "true" ]; then case "$version" in 24.*) echo "- Nikki 1.27.0 + mihomo-meta 1.19.35 .ipk upstream tertanam, SHA256 tar dan .ipk terpaku, terpasang offline saat boot pertama.";; *) echo "- Nikki 1.27.0 + mihomo-meta 1.19.35 .apk tertanam dari feed resmi Nikki, SHA256 terpaku, terpasang offline saat boot pertama.";; esac; fi
   [ "$openclash" = "true" ] && echo "- OpenClash 0.48.002 tertanam format sesuai versi (24 .ipk upstream, 25 .apk), SHA256 terpaku, core mihomo 1.19.35 terpasang di /etc/openclash/core/clash_meta saat boot pertama."
-  [ "$tomato" = "true" ] && echo "- Tomato Tunnel 1.8.2 + add-on xray tertanam, SHA256 terpaku, terpasang offline saat boot pertama; autostart bawaan mati."
+  [ "$tomato" = "true" ] && echo "- Tomato Tunnel 1.8.2 + tambahan xray tertanam, SHA256 terpaku, terpasang offline saat boot pertama; autostart bawaan mati."
   [ "$adguard" = "true" ] && echo "- AdGuard Home dari feed resmi OpenWrt lewat ASU; atur port DNS/web UI-nya agar tidak bentrok dengan dnsmasq-full (53) dan LuCI (80)."
   if [ "$panel_dzawrt" = "true" ] || [ "$jarviswrt" = "true" ] || [ "$optimasi_starlink" = "true" ]; then
-    echo "- Package DzaWrt terpilih (panel DzaWrt=$(ya_tidak "$panel_dzawrt"), JarvisWrt=$(ya_tidak "$jarviswrt"), Optimasi Starlink=$(ya_tidak "$optimasi_starlink")) diambil dari Release Builder Package OpenWrt versi yang sama, diverifikasi SHA256, tertanam dan terpasang offline saat boot pertama bila Release package-nya sudah terbit sebelum build ini; switch JarvisWrt tetap OFF."
+    echo "- Package DzaWrt terpilih (panel DzaWrt=$(ya_tidak "$panel_dzawrt"), JarvisWrt=$(ya_tidak "$jarviswrt"), Optimasi Starlink=$(ya_tidak "$optimasi_starlink")) diambil dari Release Builder Package OpenWrt versi yang sama, diverifikasi SHA256, tertanam dan terpasang offline saat boot pertama bila Release package-nya sudah terbit sebelum build ini; saklar JarvisWrt tetap OFF."
   else
     echo "- Tidak ada package DzaWrt (panel/JarvisWrt/Optimasi Starlink semua mati): Release package tidak diunduh pada build ini."
   fi
   echo "- Release ini menggantikan image sebelumnya pada tag yang sama."
   echo
-  echo "## Syarat dan langkah pasang (step by step)"
+  echo "## Syarat dan langkah pasang (langkah demi langkah)"
   echo
   echo "Syarat: STB HG680P (Amlogic S905X) saja, microSD kosong untuk uji, kabel LAN, PC/HP untuk membuka LuCI, cadangan konfigurasi lama."
   echo
@@ -191,13 +199,14 @@ done
   echo "4. Sambungkan kabel LAN, buka http://192.168.1.1, login user \`root\` password \`root\`."
   echo "5. Wajib langsung ganti password root di LuCI → System → Administration sebelum perangkat dipakai."
   echo "6. Cek internet/WiFi/modem sesuai pilihan build ini. Beres dan yakin, baru pertimbangkan eMMC. Gagal boot: cabut microSD, STB kembali semula."
-  [ "$jarviswrt" = "true" ] && echo "7. Remote jauh JarvisWrt: package Tailscale sudah terpasang otomatis di STB (switch JarvisWrt tetap OFF); jalankan tailscale up di STB dan login akun sama di HP/PC, pakai alamat 100.x.x.x STB. Lokal di rumah tidak wajib Tailscale."
+  [ "$jarviswrt" = "true" ] && echo "7. Remote jauh JarvisWrt: package Tailscale sudah terpasang otomatis di STB (saklar JarvisWrt tetap OFF); jalankan tailscale up di STB dan login akun sama di HP/PC, pakai alamat 100.x.x.x STB. Lokal di rumah tidak wajib Tailscale."
   echo
   echo "## Kelemahan / belum teruji"
   echo
   if [ "$kernel" != "6.12.y" ]; then echo "- Kernel $sumber_kernel cabang $kernel belum terbukti boot di HG680P asli (yang terbukti ophub 6.12.y dan Flippy 6.12.y): uji di microSD dulu, jangan langsung eMMC. Bila gagal boot, cabut microSD dan build ulang dengan cabang 6.12.y."; fi
   echo "- Build berhasil dan SHA256 cocok bukan bukti boot: boot, WiFi internal, modem, dan tethering belum teruji di STB asli untuk image ini."
-  echo "- Pemasangan aplikasi/package saat boot pertama: package DzaWrt dipasang satu-satu, diverifikasi, lalu rpcd/uhttpd di-restart agar objek ubus package LuCI (mis. Optimasi Starlink) terdaftar (perbaikan RPCError Object not found 2026-12-21); gagal pasang dicoba lagi boot berikutnya. Hasil sesudah perbaikan belum teruji hardware; lognya di /root/dzawrt-apps/install.log dan /root/dzawrt-packages/install.log."
+  [ "$wifi_internal" = "true" ] && echo "- WiFi pantat hitam RTL8189ES/FS: driver hasil compile builder mengikuti kernel terpilih (vermagic sama persis, autoload 30-sdio-wifi), tetapi belum teruji di STB pantat hitam asli, termasuk radio, AP, dan stabilitasnya. Uji microSD dulu; bila menu Wireless tidak muncul, laporkan sumber+cabang kernel dan logread/dmesg bagian 8189."
+  echo "- Pemasangan aplikasi/package saat boot pertama: package DzaWrt dipasang satu-satu, diverifikasi, lalu rpcd/uhttpd dimulai ulang agar objek ubus package LuCI (mis. Optimasi Starlink) terdaftar (perbaikan RPCError Object not found 2026-12-21); gagal pasang dicoba lagi boot berikutnya. Hasil sesudah perbaikan belum teruji hardware; lognya di /root/dzawrt-apps/install.log dan /root/dzawrt-packages/install.log."
   echo "- Nikki/OpenClash pada build ini memakai format sesuai versi $version (24 .ipk upstream, 25 .apk); modemdata dan wwand hanya cabang 25, pada 24 modemdata dilewati dan manajer modem ModemManager."
   echo "- Password bawaan root/root hanya untuk login pertama, wajib diganti."
   echo
