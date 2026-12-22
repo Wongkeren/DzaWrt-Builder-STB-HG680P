@@ -342,7 +342,7 @@ def main():
         assert f'default: {default}' in match.group(1), name
         assert f'inputs.{name}' in siap, name
     assert "options: ['wwand', 'modemmanager']" in siap
-    assert "options: ['25.12.7', '24.10.8']" in siap
+    assert "options: ['25.12', '24.10']" in siap
     print('PASS workflow-input')
 
     # 9. Notes release memuat pilihan terpilih + isi + langkah +

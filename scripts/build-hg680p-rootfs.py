@@ -3,7 +3,8 @@
 wwand khusus 25 (di 24 otomatis beralih ke ModemManager), modemdata selalu
 ikut di 25, pilihan mati tidak ditanam.
 Wajib User-Agent (tanpa itu unduhan kena 403), SHA256 diverifikasi."""
-import argparse, hashlib, json, pathlib, subprocess, sys, time
+import argparse
+import re, hashlib, json, pathlib, subprocess, sys, time
 import urllib.error, urllib.request
 
 UA = {'User-Agent': 'DzaWrt-Builder/1.0'}
@@ -35,7 +36,7 @@ def bool_arg(value):
 
 def parse_args(argv=None):
     p = argparse.ArgumentParser()
-    p.add_argument('--version', default='25.12.7')
+    p.add_argument('--version', default='25.12')
     p.add_argument('--out', default='rootfs.tar.gz')
     p.add_argument('--wifi-internal', type=bool_arg, default=True)
     p.add_argument('--nikki', type=bool_arg, default=False)
@@ -60,9 +61,21 @@ def validate(a):
     ModemManager (satu-satunya manajer modem di cabang 24) beserta
     auto-fix-nya, sama seperti builder NanoPi R5S.
     """
-    if a.version not in ('24.10.8', '25.12.7'):
+    # Cabang (25.12/24.10) = deteksi patch stabil terbaru yang ASU-nya
+    # tersedia, fallback terpaku; patch persis diterima apa adanya.
+    if a.version in ('25.12', '24.10'):
+        fallback = '25.12.7' if a.version == '25.12' else '24.10.8'
+        if getattr(a, 'dry_run', False):
+            a.version = fallback
+        else:
+            import importlib.util
+            spec = importlib.util.spec_from_file_location(
+                'resolver', ROOT / 'scripts/resolve-openwrt-version.py')
+            mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod)
+            a.version = mod.resolve(a.version, fallback, 'asu', 'armsr-armv8')
+    if not re.fullmatch(r'(24\.10|25\.12)\.\d+', a.version):
         sys.exit(f'Versi OpenWrt {a.version} tidak didukung. '
-                 'Pilih 24.10.8 atau 25.12.7.')
+                 'Pilih cabang 24.10 atau 25.12.')
     a.manajer_modem_diminta = a.manajer_modem
     a.manajer_modem_otomatis = (
         not a.version.startswith('25.') and a.manajer_modem == 'wwand')
