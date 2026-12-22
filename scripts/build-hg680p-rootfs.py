@@ -17,7 +17,6 @@ APP_DEPS = {
     'openclash': ('ip-full', 'kmod-tun', 'luci-compat', 'ruby', 'ruby-yaml',
                   'unzip', 'kmod-nft-tproxy', 'kmod-inet-diag'),
     'tomato': ('kmod-tun',),
-    'adguard': ('adguardhome', 'luci-app-adguardhome'),
     'optimasi_starlink': ('sqm-scripts', 'kmod-sched-cake'),
     'jarviswrt': ('tailscale',),
 }
@@ -87,6 +86,11 @@ def asu_packages(a):
     for app in APP_DEPS:
         if getattr(a, app):
             packages += APP_DEPS[app]
+    if a.adguard:
+        # LuCI AdGuard resmi hanya ada di feed cabang 25; cabang 24
+        # memakai LuCI AdGuard Home 24 buatan DzaWrt 1.0.2-r1 tertanam.
+        packages += ('adguardhome', 'luci-app-adguardhome') \
+            if a.version.startswith('25.') else ('adguardhome',)
     packages = list(dict.fromkeys(packages))
     # Konflik yang sudah terbukti: ip-full menang, dnsmasq-full menang.
     if 'ip-full' in packages:
@@ -112,7 +116,7 @@ def apps_plan(a):
         [sys.executable, str(ROOT / 'scripts/inject-apps.py'), a.version,
          '--dry-run', '--nikki', str(a.nikki).lower(),
          '--openclash', str(a.openclash).lower(),
-         '--tomato', str(a.tomato).lower(),
+         '--tomato', str(a.tomato).lower(), '--adguard', str(a.adguard).lower(),
          '--manajer-modem', a.manajer_modem_diminta],
         capture_output=True, text=True)
     if proc.returncode != 0:
@@ -243,7 +247,7 @@ def main(argv=None):
                      [sys.executable, str(ROOT / 'scripts/inject-apps.py'),
                       a.version, a.out, '--nikki', str(a.nikki).lower(),
                       '--openclash', str(a.openclash).lower(),
-                      '--tomato', str(a.tomato).lower(),
+                      '--tomato', str(a.tomato).lower(), '--adguard', str(a.adguard).lower(),
                       '--manajer-modem', a.manajer_modem_diminta])
             return 0
         if str(body.get('detail', '')).lower() in ('failed', 'failure', 'error'):
