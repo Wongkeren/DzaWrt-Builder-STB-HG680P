@@ -71,6 +71,7 @@ def main():
                 'ucode-mod-struct', 'ucode-mod-digest', 'kmod-rmnet'):
         assert pkg in pkgs, pkg
     assert 'modemmanager' not in pkgs and 'adguardhome' not in pkgs
+    assert 'https-dns-proxy' not in pkgs
     # Tanpa duplikat/konflik: dnsmasq-full dan ip-full menang.
     assert len(pkgs) == len(set(pkgs))
     assert 'dnsmasq-full' in pkgs and 'dnsmasq' not in pkgs
