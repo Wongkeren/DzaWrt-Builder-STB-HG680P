@@ -418,9 +418,12 @@ def main():
         assert "option use_auth '0'" in cfg
         assert b'(int) @filemtime' in idx and b'static $cache' in idx
         assert b'TinyFM fatal' in idx
-    # First-boot package: restart rpcd + exit gagal agar dicoba lagi.
+    # First-boot package: rpcd reload (bukan restart) + exit gagal
+    # agar dicoba lagi; backend rpcd di-chmod executable.
     inj = (ROOT / 'scripts/inject-packages.py').read_text()
-    assert '/etc/init.d/rpcd restart' in inj
+    assert '/etc/init.d/rpcd restart' not in inj
+    assert 'chmod 755 /usr/libexec/rpcd/optimasi-starlink' in inj
+    assert inj.index("'optimasi-starlink-*'") < inj.index("'luci-app-optimasi-starlink-*'")
     assert 'exit $rc' in inj
     assert '/usr/libexec/rpcd/optimasi-starlink' in inj
     assert '/etc/init.d/rpcd reload' in inj

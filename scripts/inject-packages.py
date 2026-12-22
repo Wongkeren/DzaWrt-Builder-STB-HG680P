@@ -50,7 +50,7 @@ def parse_pilih(argv):
 
 INSTALL_SCRIPT = '''#!/bin/sh
 # Pasang package DzaWrt tertanam satu-satu (offline); satu gagal tidak menggagalkan yang lain.
-# Sesudah pasang restart rpcd/uhttpd agar objek ubus terdaftar (tanpa itu LuCI RPCError).
+# Sesudah pasang rpcd di-reload agar objek ubus terdaftar (tanpa itu LuCI RPCError).
 # Gagal -> exit 1 agar uci-defaults ini dicoba lagi boot berikutnya.
 LOG=/root/dzawrt-packages/install.log
 mkdir -p /root/dzawrt-packages
@@ -58,8 +58,17 @@ rc=0
 {
 echo "== Pasang package DzaWrt $(date) =="
 found=0
-for f in /root/dzawrt-packages/*.apk /root/dzawrt-packages/*.ipk; do
-  [ -f "$f" ] || continue
+# Urutan dependensi dulu: mesin optimasi-starlink sebelum LuCI-nya,
+# agar pasang offline satu-satu tidak gagal dependensi di boot pertama.
+files=""
+for pat in 'dzawrt-*' 'jarviswrt-*' 'optimasi-starlink-*' \
+           'luci-app-optimasi-starlink-*' '*.apk' '*.ipk'; do
+  for f in /root/dzawrt-packages/$pat; do
+    [ -f "$f" ] || continue
+    case " $files " in *" $f "*) ;; *) files="$files $f" ;; esac
+  done
+done
+for f in $files; do
   found=1
   case "$f" in
     *.apk) apk add --allow-untrusted "$f" ;;
@@ -70,6 +79,8 @@ for f in /root/dzawrt-packages/*.apk /root/dzawrt-packages/*.ipk; do
   [ "$st" = 0 ] || rc=1
 done
 [ "$found" = 1 ] || { echo "tidak ada package tertanam"; rc=1; }
+[ -f /usr/libexec/rpcd/optimasi-starlink ] && \
+  chmod 755 /usr/libexec/rpcd/optimasi-starlink
 # Verifikasi hasil pasang sesuai berkas yang tertanam.
 for f in /root/dzawrt-packages/luci-app-optimasi-starlink*; do
   [ -f "$f" ] || continue
@@ -85,9 +96,26 @@ for f in /root/dzawrt-packages/jarviswrt-*; do
   command -v jarviswrt >/dev/null 2>&1 || {
     echo "VERIFIKASI GAGAL: jarviswrt"; rc=1; }
 done
+# Backend rpcd wajib executable; mode 644 membuat rpcd melewati
+# plugin dan LuCI RPCError Object not found.
+[ -f /usr/libexec/rpcd/optimasi-starlink ] && \
+  chmod 755 /usr/libexec/rpcd/optimasi-starlink
 rm -f /tmp/luci-indexcache.*
 rm -rf /tmp/luci-modulecache
-/etc/init.d/rpcd restart 2>/dev/null || /etc/init.d/rpcd reload 2>/dev/null
+# rpcd cukup reload/SIGHUP, JANGAN restart (mematikan ubus/sesi).
+# Di uci-defaults rpcd biasanya belum jalan; ia memindai plugin
+# saat start sesudahnya. Verifikasi objek hanya bila rpcd hidup.
+/etc/init.d/rpcd reload 2>/dev/null
+for f in /root/dzawrt-packages/luci-app-optimasi-starlink*; do
+  [ -f "$f" ] || continue
+  if pidof rpcd >/dev/null 2>&1 && \
+     ! ubus list optimasi-starlink >/dev/null 2>&1; then
+    for p in $(pidof rpcd 2>/dev/null); do kill -HUP "$p" 2>/dev/null; done
+    sleep 1
+    ubus list optimasi-starlink >/dev/null 2>&1 || {
+      echo "VERIFIKASI GAGAL: objek ubus optimasi-starlink"; rc=1; }
+  fi
+done
 /etc/init.d/uhttpd reload 2>/dev/null
 echo "== Selesai rc=$rc =="
 } >> "$LOG" 2>&1
