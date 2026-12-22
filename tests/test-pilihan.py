@@ -79,6 +79,20 @@ def main():
     assert not {'ip-tiny', 'ip-bridge', 'ip'} & set(pkgs)
     print('PASS bawaan')
 
+    # Paritas package dengan builder NanoPi R5S: package aplikasi/
+    # utilitas bersama wajib ada di cabang 24 dan 25; yang boleh
+    # berbeda hanya package sistem/perangkat (kernel ophub/Flippy,
+    # modul rtl8xxxu bawaan kernel, driver SDIO RTL8189 hasil compile).
+    PARITAS = "luci luci-theme-material ttyd luci-app-ttyd luci-app-attendedsysupgrade php8 php8-cgi php8-fastcgi php8-fpm php8-mod-session php8-mod-ctype php8-mod-fileinfo php8-mod-zip php8-mod-iconv php8-mod-mbstring rtl8188fu-firmware wpad-mbedtls iw wifi-scripts wireless-regdb dnsmasq-full nftables iptables-nft ip6tables-nft iptables-mod-filter ip-full ca-bundle curl wget-ssl jsonfilter flock bash yq kmod-dummy kmod-inet-diag kmod-nft-socket kmod-nft-tproxy kmod-tun coreutils coreutils-base64 coreutils-mkfifo coreutils-nohup coreutils-sha256sum coreutils-stat coreutils-timeout conntrack blkid block-mount dosfstools e2fsprogs fdisk htop inotifywait kmod-fs-exfat kmod-fs-ext4 kmod-fs-ntfs3 kmod-usb-net-ipheth kmod-usb-storage kmod-usb-storage-uas libimobiledevice libimobiledevice-utils losetup lsblk mkf2fs nano parted picocom ppp ppp-mod-pppoe resize2fs tar usb-modeswitch usbmuxd usbutils uuidgen zoneinfo-asia".split()
+    for _args in [(), ('--version', '24.10.8', '--manajer-modem',
+                       'modemmanager')]:
+        _pkgs = dry_plan(*_args)['packages_asu']
+        assert set(PARITAS) <= set(_pkgs), \
+            sorted(set(PARITAS) - set(_pkgs))
+        assert 'https-dns-proxy' not in _pkgs
+        assert len(_pkgs) == len(set(_pkgs))
+    print('PASS paritas-nanopi')
+
     # 2. WiFi mati: tanpa package WiFi dan tanpa patch wifi-on.
     plan = dry_plan('--wifi-internal', 'false')
     assert plan['patch_wifi_on'] is False
