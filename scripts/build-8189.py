@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compile driver WiFi pantat hitam 8189es + 8189fs mengikuti kernel.
+"""Compile driver WiFi RTL8189ES/FS (8189es + 8189fs) mengikuti kernel.
 
 Modul 8189es.ko/8189fs.ko (RTL8189ES/FS, SDIO) tidak ada di tarball
 kernel ophub/Flippy, jadi builder meng-compile-nya sendiri dari
@@ -11,7 +11,7 @@ kernel upstream). Hasilnya vermagic sama persis dengan modul bawaan
 kernel itu; gerbang di sini membandingkannya dengan vermagic
 cfg80211.ko dari tarball yang sama dan menggagalkan build dengan
 pesan jelas bila tidak sama, alias SDIO salah, atau compile gagal.
-Tidak ada image yang diterbitkan sambil mengklaim pantat hitam
+Tidak ada image yang diterbitkan sambil mengklaim dukungan RTL8189ES/FS
 didukung padahal drivernya tidak ikut.
 
 Dua penyesuaian header yang terbukti perlu di runner x86_64:

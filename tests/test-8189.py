@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Uji sandbox driver pantat hitam 8189es/fs, tanpa jaringan.
+"""Uji sandbox driver RTL8189ES/FS 8189es/fs, tanpa jaringan.
 
 Membuktikan logika compile (pin source, penonaktifan EXPORT_SYMBOL,
 penyesuaian header, baca vermagic), penanaman .ko ke partisi rootfs
@@ -9,7 +9,7 @@ bila folder hasil compile tidak ada, dan workflow-siap memuat
 langkah compile 8189 + pilihan AdGuard Home tanpa pilihan lama
 yang sudah dihapus. Compile sungguhan terhadap header kernel
 ophub/Flippy 6.12 dibuktikan terpisah di sandbox; tes ini tidak
-mengklaim bukti hardware pantat hitam.
+mengklaim bukti hardware varian RTL8189ES/FS.
 """
 import gzip, importlib.util, json, os, pathlib, shutil, struct
 import subprocess, sys, tempfile
@@ -162,7 +162,7 @@ def main():
         print('LEWAT tanam-image: debugfs/mkfs.ext4 tidak ada')
 
     # collect-image: WiFi menyala tanpa folder hasil compile = gagal
-    # jelas, bukan image tanpa driver pantat hitam.
+    # jelas, bukan image tanpa driver RTL8189ES/FS.
     with tempfile.TemporaryDirectory() as td:
         td = pathlib.Path(td)
         (td / 'openwrt/out').mkdir(parents=True)
