@@ -33,6 +33,49 @@ Build berjalan sepenuhnya di GitHub Actions. Satu kali klik menghasilkan image f
 - **Modem 4G/5G USB + adapter**: package dasar tertanam usb-modeswitch, QMI/MBIM/NCM/Huawei-NCM/CDC-Ether/RNDIS/CDC-Subset/CDC-EEM/Sierra/HSO, serial option/wwan/qualcomm/sierrawireless, ACM, uqmi/umbim, luci-proto-qmi/mbim/ncm, comgt/chat/sms-tool, rmnet (wwand), dan MHI (bus/pci-generic/net/wwan-ctrl/wwan-mbim) untuk modul PCIe. **Adapter mandiri LAN-to-LAN** (modem/CPE keluar port LAN): STB hanya satu port LAN, jadi colok lewat adapter USB-LAN — interface `tether_eth1` DHCP metric 20 zona wan sudah disiapkan; tethering HP USB `tether_usb0` juga DHCP. Batas jujur: driver kernel akhir mengikuti kernel ophub/Flippy terpilih, modem 5G tertentu butuh daya USB cukup dan mode USB yang benar di modulnya; belum teruji di semua modem/adapter asli.
 - **wwand auto-fix tertanam**: bila manajer modem `wwand` dipilih, auto-fix panel DzaWrt (`dzawrt-wwan-autofix`, hotplug USB/usbmisc/net, init boot `S99`, usb-mode cleaner) ditanam langsung ke image dan aktif sendiri saat boot pertama, termasuk bila panel DzaWrt dimatikan. Fungsinya memperbaiki USB path modem dan membuang entri `usb-mode.json` yang bentrok, termasuk Huawei ME909s `12d1:15c1` dan Dell DW5821e `413c:81d7`. Bila `modemmanager` dipilih, auto-fix wwand tidak ditanam.
 - **ModemManager auto-fix tertanam**: bila manajer modem `modemmanager` dipilih, auto-fix DzaWrt (`dzawrt-mm-autofix`, hotplug USB/usbmisc/net, init boot `S99`, usb-mode cleaner) ditanam langsung ke image dan aktif sendiri saat boot pertama. Fungsinya mengutamakan deteksi QMI/MBIM/NCM untuk modem USB adapter: memastikan layanan ModemManager berjalan, memuat driver net modem, memperbaiki `device` interface ke sysfs path yang benar, mengubah interface PPP/3G (`ppp0`) menjadi proto `modemmanager` bila modem menyediakan port net QMI/MBIM/NCM (APN pengguna dipertahankan), dan membuat interface `wwan` bila belum ada. PPP hanya cadangan terakhir bila modem memang tidak punya QMI/MBIM/NCM. Bila `wwand` dipilih, auto-fix ini tidak ditanam.
+
+### Modem QMI/NCM/MBIM yang entri usb-modeswitch-nya dihapus
+
+Penjelasan untuk pemula: modem di daftar ini adalah kartu modem (M.2/mPCIe) yang dipakai lewat adapter USB. Kartu seperti ini tidak punya mode storage/CD-ROM, jadi tidak perlu di-switch. Di data usb-modeswitch, entri mereka bertuliskan `Configuration=0`, yang artinya "jangan disentuh, cari konfigurasi MBIM". Masalahnya, `usbmode` di OpenWrt tidak memahami arti khusus itu dan benar-benar menulis konfigurasi 0 ke modem. Akibatnya modem yang sudah dalam mode QMI/NCM/MBIM hilang, muncul lagi, lalu hilang lagi berputar-putar dan susah terdeteksi. Karena itu builder ini menghapus semua entri `"config": 0` dari `/etc/usb-mode.json` saat boot pertama dan saat modem dicolok. Entri dongle yang memang harus di-switch dari mode storage (berisi pesan switch/`msg`) tidak dihapus, karena dongle seperti itu justru butuh modeswitch agar modemnya muncul.
+
+| ID USB | Modem | Protokol |
+| --- | --- | --- |
+| `12d1:1570` | Huawei ME906E | MBIM/NCM |
+| `12d1:1571` | Huawei EM820W | NCM |
+| `12d1:1572` | Huawei MU733 | NCM |
+| `12d1:1573` | Huawei ME909u-521 | MBIM |
+| `12d1:15bb` | Huawei ME936 | MBIM/NCM |
+| `12d1:15c0` | Huawei ME906C | MBIM/NCM |
+| `12d1:15c1` | Huawei ME906, ME909, ME909s | MBIM/NCM |
+| `12d1:15f0` | Huawei MU736 | NCM |
+| `12d1:1c25` | Huawei MU709s-2 | NCM |
+| `413c:81a2` | Dell DW5806 | QMI/MBIM |
+| `413c:81a3` | Dell DW5570 | QMI/MBIM |
+| `413c:81a4` | Dell DW5570e | QMI/MBIM |
+| `413c:81a8` | Dell DW5808 | QMI/MBIM |
+| `413c:81b1` | Dell DW5809e | QMI/MBIM |
+| `413c:81b3` | Dell DW5809e | QMI/MBIM |
+| `413c:81d7` | Dell DW5821e | MBIM |
+| `413c:81e0` | Dell DW5821e-eSIM | MBIM |
+| `03f0:0857` | HP lt4220 | MBIM |
+| `03f0:371d` | HP un2430 | QMI |
+| `03f0:4b1d` | HP hs2434 | QMI/NCM |
+| `03f0:4e1d` | HP lt4111 | QMI/MBIM |
+| `03f0:521d` | HP hs3110 | QMI/NCM |
+| `03f0:531d` | HP hs3120 | QMI/NCM |
+| `03f0:541d` | HP hs3114 | QMI/NCM |
+| `03f0:581d` | HP hs4112 | QMI/NCM |
+| `03f0:631d` | HP lt4225 | MBIM |
+| `03f0:641d` | HP lt4226 | MBIM |
+| `03f0:681d` | HP lt4227 | MBIM |
+| `03f0:911d` | HP lt4211 | MBIM |
+| `03f0:931d` | HP lt4110 | QMI/MBIM |
+| `03f0:9a1d` | HP lt4114 | QMI/MBIM |
+| `03f0:9d1d` | HP lt4120 | QMI/MBIM |
+| `03f0:a31d` | HP lt4132 | MBIM |
+
+Pembersihannya generik berdasarkan pola `"config": 0`, bukan hanya daftar di atas, jadi ID kartu modem lain dengan pola yang sama di data yang lebih baru ikut bersih. Sierra Wireless EM/MC, Quectel EC/EM/RM, Fibocom, Telit, ZTE, dan Lenovo EM tidak punya entri `config: 0` di data usb-modeswitch, jadi tidak ada yang dihapus untuk mereka; entri switch dongle storage mereka tetap dipertahankan.
+
 - **modemdata selalu ikut** pada cabang 25 (.apk vendor tertanam, terpasang offline saat boot pertama). Pada 24.10.8 modemdata dilewati dengan peringatan di log karena tidak ada varian .ipk-nya.
 - **Package vendor disimpan sebagai teks base64**: modemdata dan wwand tidak disimpan di repo sebagai .apk binary, melainkan sebagai file teks UTF-8 `*.apk.b64` di `files/root/dzawrt-apps-vendor/` dan `files/root/wwand-packages/`. Saat build, `scripts/inject-apps.py` men-decode file base64 itu kembali menjadi .apk dan memverifikasi SHA256 isi .apk hasil decode terhadap hash terpaku sebelum ditanam ke rootfs, jadi isi yang terpasang sama persis dengan .apk vendor aslinya.
 - Nikki dan OpenClash tersedia di 24.10.8/25.12.6: .ipk upstream terpaku SHA256 untuk 24 (Nikki 24.10 v1.27.0, OpenClash 0.48.002 .ipk), .apk untuk 25. wwand hanya cabang 25 (.apk feed resminya); di 24 pilih `modemmanager`, memilih wwand di sana gagal jelas sebelum ASU.

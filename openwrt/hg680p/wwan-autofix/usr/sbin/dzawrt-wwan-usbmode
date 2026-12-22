@@ -1,24 +1,57 @@
 #!/bin/sh
-# DzaWrt - buang entri /etc/usb-mode.json yang bentrok dengan wwand
+# DzaWrt - buang entri /etc/usb-mode.json yang bentrok dengan manajer modem.
+#
+# Entri "config": 0 berasal dari data usb-modeswitch untuk kartu modem
+# (M.2/mPCIe di adapter USB: Huawei ME/MU, Dell DW, HP lt/hs). Di
+# usb_modeswitch asli, Configuration=0 adalah dummy "jangan disentuh /
+# cari konfigurasi MBIM". Converter usbmode OpenWrt tidak mendukung makna
+# itu dan benar-benar menulis bConfigurationValue=0, sehingga modem yang
+# sudah dalam mode QMI/MBIM/NCM ter-deconfigure, hilang, lalu enumerasi
+# ulang berputar. Entri seperti itu aman dihapus seluruhnya: kartu modem
+# tidak punya mode storage/CD-ROM yang perlu di-switch.
+# Entri lain (msg switch untuk dongle storage mode, config 1, dst.)
+# tidak disentuh karena masih dibutuhkan.
 F="${1:-/etc/usb-mode.json}"
 [ -s "$F" ] || exit 0
-# Dell, Huawei, HP: entri "Configuration=0" pada data usb-modeswitch
-IDS="413c:81a2 413c:81a3 413c:81a4 413c:81a8 413c:81b1 413c:81b3 413c:81d7 413c:81e0
-12d1:1570 12d1:1571 12d1:1572 12d1:1573 12d1:15bb 12d1:15c0 12d1:15c1 12d1:15f0 12d1:1c25
-03f0:0857 03f0:371d 03f0:4b1d 03f0:4e1d 03f0:521d 03f0:531d 03f0:541d 03f0:581d
-03f0:631d 03f0:641d 03f0:681d 03f0:911d 03f0:931d 03f0:9a1d 03f0:9d1d 03f0:a31d"
 T="/tmp/usb-mode.$$"
-# hapus satu blok utuh dengan menghitung kurung, tidak bergantung jumlah baris
-awk -v ids="$(echo $IDS)" '
-BEGIN { n = split(ids, a, " "); for (i = 1; i <= n; i++) want["\"" a[i] "\""] = 1 }
-!skip && match($0, /"[0-9a-f]+:[0-9a-f]+"/) && (substr($0, RSTART, RLENGTH) in want) { skip = 1; d = 0; seen = 0 }
-skip { o = gsub(/\{/, "{"); c = gsub(/\}/, "}"); d += o - c; if (o) seen = 1; if (seen && d <= 0) skip = 0; next }
+# Buffer satu blok perangkat utuh (hitung kurung), buang bila blok itu
+# berisi "config": 0. Generik: ID baru dengan pola sama ikut bersih.
+awk '
+function flush(   i) {
+  if (!inblock) return
+  if (!drop) for (i = 1; i <= n; i++) print buf[i]
+  inblock = 0; n = 0; drop = 0
+}
+!inblock && match($0, /"[0-9a-fA-F]+:[0-9a-fA-F]+"[ \t]*:/) {
+  inblock = 1; d = 0; seen = 0; n = 0; drop = 0
+}
+inblock {
+  buf[++n] = $0
+  if ($0 ~ /"config"[ \t]*:[ \t]*0([^0-9]|$)/) drop = 1
+  o = gsub(/\{/, "{"); c = gsub(/\}/, "}")
+  d += o - c
+  if (o) seen = 1
+  if (seen && d <= 0) flush()
+  next
+}
 { print }
-END { if (skip) exit 1 }
-' "$F" > "$T" || { rm -f "$T"; echo "usb-mode.json: format tidak dikenali, tidak diubah."; exit 1; }
+END { if (inblock) exit 1 }
+' "$F" > "$T.raw" || { rm -f "$T.raw"; echo "usb-mode.json: format tidak dikenali, tidak diubah."; exit 1; }
+# Blok terakhir yang dibuang bisa menyisakan koma gantung sebelum kurung
+# tutup; rapikan agar JSON tetap valid.
+awk '
+  { line[NR] = $0 }
+  END {
+    for (i = 1; i <= NR; i++) {
+      if (line[i] ~ /,[ 	]*$/ && i < NR && line[i+1] ~ /^[ 	]*\}/)
+        sub(/,[ 	]*$/, "", line[i])
+      print line[i]
+    }
+  }
+' "$T.raw" > "$T" && rm -f "$T.raw"
 if cmp -s "$F" "$T"; then rm -f "$T"; exit 0; fi
 [ -f "$F.dzawrt-bak" ] || cp "$F" "$F.dzawrt-bak"
 cat "$T" > "$F"; RC=$?
 rm -f "$T"
-[ "$RC" = 0 ] && echo "usb-mode.json: entri modem yang bentrok sudah dihapus."
+[ "$RC" = 0 ] && echo "usb-mode.json: entri modem config 0 yang bentrok sudah dihapus."
 exit $RC
