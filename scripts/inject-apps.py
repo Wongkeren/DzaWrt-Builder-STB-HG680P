@@ -300,10 +300,10 @@ def manajer_efektif(version, manajer_modem):
 
 
 def validate(version, nikki, openclash, manajer_modem):
-    """Versi didukung 24.10.8/25.12.6 saja."""
-    if version not in ('24.10.8', '25.12.6'):
+    """Versi didukung 24.10.8/25.12.7 saja."""
+    if version not in ('24.10.8', '25.12.7'):
         sys.exit(f'Versi OpenWrt {version} tidak didukung. '
-                 'Pilih 24.10.8 atau 25.12.6.')
+                 'Pilih 24.10.8 atau 25.12.7.')
 
 
 def vendor_files(subdir):

@@ -24,10 +24,10 @@ def names(path):
 
 
 def main():
-    plan = apps.plan('25.12.6', False, False, False, 'wwand')
+    plan = apps.plan('25.12.7', False, False, False, 'wwand')
     assert plan['wwan_autofix'] is True
     assert plan['wwan_autofix_file'] == list(apps.AUTOFIX_FILES)
-    plan = apps.plan('25.12.6', False, False, False, 'modemmanager')
+    plan = apps.plan('25.12.7', False, False, False, 'modemmanager')
     assert plan['wwan_autofix'] is False
     assert plan['wwan_autofix_file'] == []
     print('PASS rencana-wwand-saja')

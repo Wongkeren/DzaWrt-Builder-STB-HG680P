@@ -22,7 +22,7 @@ def notes(pilihan, kernel="6.12.y"):
                "DZA_SKIP_VERIFY_BOOT": "1", "DZA_SKIP_8189": "1"}
         proc = subprocess.run(
             ["bash", str(ROOT / "scripts/collect-image.sh"),
-             "25.12.6", kernel, "1536", pilihan],
+             "25.12.7", kernel, "1536", pilihan],
             capture_output=True, text=True, cwd=td, env=env)
         assert proc.returncode == 0, proc.stderr
         return (pathlib.Path(td) / "dist/notes.md").read_text()

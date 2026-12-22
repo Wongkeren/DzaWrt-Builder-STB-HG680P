@@ -60,15 +60,15 @@ PKG = b'package-uji'
 SUM = hashlib.sha256(PKG).hexdigest()
 def fake_fetch(url):
     if url.endswith('/releases'):
-        return (b'package-25.12.6-20261222-090142-run2-1 '
-                b'package-25.12.6-20261220-010101-run1-1 '
-                b'latest-package-25.12.6 '
+        return (b'package-25.12.7-20261222-090142-run2-1 '
+                b'package-25.12.7-20261220-010101-run1-1 '
+                b'latest-package-25.12.7 '
                 b'package-24.10.8-20261222-085456-run2-1')
-    if 'expanded_assets/package-25.12.6-20261222' in url:
+    if 'expanded_assets/package-25.12.7-20261222' in url:
         return (b'href="/Wongkeren/R/releases/download/'
-                b'package-25.12.6-20261222-090142-run2-1/dzawrt-1.2.9-r4.apk" '
+                b'package-25.12.7-20261222-090142-run2-1/dzawrt-1.2.9-r4.apk" '
                 b'href="/Wongkeren/R/releases/download/'
-                b'package-25.12.6-20261222-090142-run2-1/SHA256SUMS.txt"')
+                b'package-25.12.7-20261222-090142-run2-1/SHA256SUMS.txt"')
     if 'expanded_assets/' in url:
         return b'href="/Wongkeren/R/releases/download/x/dzawrt-1.0-r1.apk"'
     if url.endswith('SHA256SUMS.txt'):
@@ -79,12 +79,12 @@ def fake_fetch(url):
 real_fetch = mod.fetch
 mod.fetch = fake_fetch
 try:
-    rels = mod.list_releases('25.12.6')
-    cands = mod.release_candidates(rels, '25.12.6')
+    rels = mod.list_releases('25.12.7')
+    cands = mod.release_candidates(rels, '25.12.7')
     check('web fallback tag unik terbaru dulu, latest terakhir',
           cands[0]['tag_name'].endswith('run2-1')
-          and cands[-1]['tag_name'] == 'latest-package-25.12.6')
-    rel, asset = mod.newest_asset(rels, '25.12.6', 'dzawrt', 'apk')
+          and cands[-1]['tag_name'] == 'latest-package-25.12.7')
+    rel, asset = mod.newest_asset(rels, '25.12.7', 'dzawrt', 'apk')
     check('asset 25 .apk dari release terbaru',
           asset['name'] == 'dzawrt-1.2.9-r4.apk'
           and asset['browser_download_url'].startswith('https://github.com/'))
@@ -99,7 +99,7 @@ rel24 = {'tag_name': 'package-24.10.8-x', 'assets': [
     {'name': 'dzawrt-1.2.9-r4.apk', 'browser_download_url': 'u2'}]}
 r, a = mod.newest_asset([rel24], '24.10.8', 'dzawrt', 'ipk')
 check('rencana 24 .ipk', a['name'].endswith('.ipk'))
-r, a = mod.newest_asset([rel24], '25.12.6', 'dzawrt', 'apk')
+r, a = mod.newest_asset([rel24], '25.12.7', 'dzawrt', 'apk')
 check('rencana 25 .apk', a is None or a['name'].endswith('.apk'))
 
 # 6. package terpilih gagal unduh = main gagal (bukan sukses diam-diam)
@@ -109,7 +109,7 @@ os.environ.pop('DZAWRT_PACKAGES', None)
 try:
     with tempfile.TemporaryDirectory() as td:
         if hasattr(mod, 'CHOICES'):  # NanoPi
-            rc = mod.main(['x', '25.12.6', td, 'panel_dzawrt'])
+            rc = mod.main(['x', '25.12.7', td, 'panel_dzawrt'])
         else:  # STB: rootfs tar.gz minimal
             import tarfile
             rootfs = pathlib.Path(td) / 'rootfs.tar.gz'
@@ -117,7 +117,7 @@ try:
                 info = tarfile.TarInfo('etc/banner')
                 info.size = 1
                 t.addfile(info, io.BytesIO(b'x'))
-            rc = mod.main(['x', '25.12.6', str(rootfs),
+            rc = mod.main(['x', '25.12.7', str(rootfs),
                            '--pilih', 'panel_dzawrt'])
     check('gagal unduh package terpilih = build gagal', rc == 1)
 finally:
