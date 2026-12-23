@@ -7,7 +7,7 @@ Build berjalan sepenuhnya di GitHub Actions. Satu kali klik menghasilkan image f
 ## Keahlian
 
 - Firmware OpenWrt untuk STB Amlogic S905X (HG680P)
-- Rootfs armsr/armv8 dari sumber terpilih saat Run: `otomatis` (ImageBuilder resmi dulu, gagal baru ASU), `imagebuilder` (runner sendiri, cache + SHA256 resmi, tanpa antre ASU), atau `asu` (server ASU resmi, batas tunggu 75 menit)
+- Rootfs armsr/armv8 otomatis: ImageBuilder resmi dulu di runner sendiri (cache + SHA256 resmi, tanpa antre ASU), gagal baru ASU resmi sebagai cadangan (batas tunggu 75 menit); tidak ada pilihan sumber manual saat Run
 - Packaging image untuk board `s905x`, kernel ophub stable atau seri Flippy
 - Konfigurasi siap pakai: dnsmasq-full, tethering USB, modem, panel DzaWrt
 - Otomasi build dan rilis yang rapi dan dapat diulang

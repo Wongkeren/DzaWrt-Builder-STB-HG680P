@@ -536,31 +536,32 @@ def main():
     assert 'ASU_TIMEOUT_MENIT = 75' in _src and 'Timeout menunggu ASU' in _src
     assert (ROOT / 'workflow-siap/tests.yml').exists()
     print('PASS pilihan-ringan-asu75')
-    # Sumber rootfs manual: otomatis/imagebuilder/asu, daftar package sama.
-    _plans = {x: dry_plan('--sumber-rootfs', x)
-              for x in ('otomatis', 'imagebuilder', 'asu')}
-    assert _plans['otomatis']['sumber_rootfs_rencana'] == 'imagebuilder'
-    assert _plans['imagebuilder']['sumber_rootfs_rencana'] == 'imagebuilder'
-    assert _plans['asu']['sumber_rootfs_rencana'] == 'asu'
-    assert len({tuple(p['packages_rootfs']) for p in _plans.values()}) == 1
-    assert _plans['otomatis']['packages_rootfs'] == _plans['otomatis']['packages_asu']
+    # Sumber rootfs selalu otomatis, tanpa dropdown manual: rencana
+    # ImageBuilder, cadangan ASU, argumen lama diabaikan.
+    _plan = dry_plan()
+    assert _plan['sumber_rootfs_rencana'] == 'imagebuilder'
+    assert _plan['sumber_rootfs_cadangan'] == 'asu'
+    assert 'sumber_rootfs_diminta' not in _plan
+    assert _plan['packages_rootfs'] == _plan['packages_asu']
     _mod = load_module('build_rootfs', BUILD)
-    _a = _mod.parse_args(['--sumber-rootfs', 'otomatis'])
     def _ib_gagal(a, pkgs): raise SystemExit('simulasi IB gagal')
     def _asu_ok(a, pkgs): return None
-    assert _mod.bangun_rootfs(_a, [], _ib_gagal, _asu_ok) == 'asu'
-    assert _mod.bangun_rootfs(_a, [], lambda a, p: None, _asu_ok) == 'imagebuilder'
-    _a2 = _mod.parse_args(['--sumber-rootfs', 'imagebuilder'])
-    try:
-        _mod.bangun_rootfs(_a2, [], _ib_gagal, _asu_ok); assert False
-    except SystemExit: pass
+    for _lama in ('otomatis', 'imagebuilder', 'asu'):
+        _a = _mod.parse_args(['--sumber-rootfs', _lama])
+        assert _a.sumber_rootfs == 'otomatis'
+        assert _mod.bangun_rootfs(_a, [], _ib_gagal, _asu_ok) == 'asu'
+        assert _mod.bangun_rootfs(_a, [], lambda a, p: None, _asu_ok) == 'imagebuilder'
     _wf = (ROOT / 'workflow-siap/builder-hg680p.yml').read_text()
-    assert "sumber_rootfs:" in _wf and "options: ['otomatis', 'imagebuilder', 'asu']" in _wf
+    assert 'sumber_rootfs:' not in _wf and '--sumber-rootfs' not in _wf
+    assert 'sumber_rootfs_diminta' not in _wf
     assert 'actions/cache@v4' in _wf and 'DZAWRT_IB_CACHE' in _wf
     assert 'rootfs.tar.gz.sumber' in _wf
     _col = (ROOT / 'scripts/collect-image.sh').read_text()
-    assert 'sumber_rootfs_diminta' in _col and 'ImageBuilder resmi OpenWrt' in _col
-    print('PASS sumber-rootfs-otomatis-imagebuilder-asu')
+    assert 'sumber_rootfs_diminta' not in _col
+    assert 'selected source' not in _col and 'sumber terpilih' not in _col
+    assert 'Sumber rootfs dipakai' in _col
+    assert 'ImageBuilder resmi OpenWrt' in _col
+    print('PASS sumber-rootfs-selalu-otomatis')
     print('Semua uji sandbox pilihan lulus')
     return 0
 
