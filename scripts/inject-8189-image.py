@@ -147,20 +147,28 @@ def tanam_btrfs(partisi_file, folder, manifest, uts, kerja):
     if proc.returncode != 0:
         gagal('gagal loop-mount partisi rootfs btrfs: '
               f'{(proc.stdout + proc.stderr).strip()[-300:]}')
+    def tulis(args, masukan=None):
+        # Partisi terpasang milik root; di runner pengguna biasa
+        # menulis lewat sudo, sama seperti mount-nya.
+        proc = subprocess.run(_sudo() + args, input=masukan,
+                              capture_output=True, text=True)
+        if proc.returncode != 0:
+            gagal(f'gagal menulis ke partisi rootfs btrfs '
+                  f'({" ".join(args)}): '
+                  f'{(proc.stdout + proc.stderr).strip()[-300:]}')
+
     try:
         dasar = mnt / 'lib/modules' / uts
         if not dasar.is_dir():
             return False
         tujuan = dasar / SUBDIR
-        tujuan.mkdir(parents=True, exist_ok=True)
+        tulis(['mkdir', '-p', str(tujuan)])
         for nama in ('8189es', '8189fs'):
-            shutil.copyfile(folder / f'{nama}.ko',
-                            tujuan / f'{nama}.ko')
+            tulis(['cp', '-f', str(folder / f'{nama}.ko'),
+                   str(tujuan / f'{nama}.ko')])
             # Packaging menautkan semua .ko ke folder modul teratas.
-            tautan = dasar / f'{nama}.ko'
-            if tautan.is_symlink() or tautan.exists():
-                tautan.unlink()
-            tautan.symlink_to(f'{SUBDIR}/{nama}.ko')
+            tulis(['ln', '-sf', f'{SUBDIR}/{nama}.ko',
+                   str(dasar / f'{nama}.ko')])
         for berkas, baris in (
                 ('modules.dep',
                  [f'{SUBDIR}/{nama}.ko: {DEP}'
@@ -175,7 +183,8 @@ def tanam_btrfs(partisi_file, folder, manifest, uts, kerja):
             if tambah:
                 if isi and not isi.endswith('\n'):
                     isi += '\n'
-                lokal.write_text(isi + '\n'.join(tambah) + '\n')
+                tulis(['tee', str(lokal)],
+                      masukan=isi + '\n'.join(tambah) + '\n')
         # Gerbang: baca kembali dari partisi terpasang.
         for nama in ('8189es', '8189fs'):
             data = (tujuan / f'{nama}.ko').read_bytes()
@@ -195,8 +204,11 @@ def tanam_btrfs(partisi_file, folder, manifest, uts, kerja):
         subprocess.run(['sync'], capture_output=True)
         return True
     finally:
-        subprocess.run(_sudo() + ['umount', str(mnt)],
-                       capture_output=True, text=True)
+        proc = subprocess.run(_sudo() + ['umount', str(mnt)],
+                              capture_output=True, text=True)
+        if proc.returncode != 0:
+            gagal('gagal umount partisi rootfs btrfs: '
+                  f'{(proc.stdout + proc.stderr).strip()[-300:]}')
 
 
 def injeksi(image_gz, folder_modul):
