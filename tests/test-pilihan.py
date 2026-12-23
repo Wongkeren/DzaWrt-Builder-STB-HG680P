@@ -139,6 +139,59 @@ def main():
         assert pkg in plan['packages_asu'], pkg
     print('PASS aplikasi-terpilih-saja')
 
+    # 4b. Aturan centang persis: semua off (termasuk panel) berarti
+    #     tidak ada package pilihan yang masuk; satu on berarti
+    #     hanya aplikasi itu, yang lain tetap tidak masuk.
+    SEMUA = ('nikki', 'openclash', 'tomato', 'adguard',
+             'panel_dzawrt', 'jarviswrt', 'optimasi_starlink')
+    flag = {'nikki': '--nikki', 'openclash': '--openclash',
+            'tomato': '--tomato', 'adguard': '--adguard',
+            'panel_dzawrt': '--panel-dzawrt',
+            'jarviswrt': '--jarviswrt',
+            'optimasi_starlink': '--optimasi-starlink'}
+
+    def plan_pilihan(nyala):
+        args = []
+        for app in SEMUA:
+            args += [flag[app], 'true' if app == nyala else 'false']
+        return dry_plan(*args)
+
+    plan = plan_pilihan(None)
+    assert plan['aplikasi'] == {app: False for app in SEMUA}
+    assert plan['package_tertanam'] == []
+    assert plan['tanam_aplikasi']['unduhan'] == []
+    assert plan['tanam_aplikasi']['adguard'] is False
+    assert plan['tanam_aplikasi']['adguard_luci'] is None
+    assert plan['tanam_aplikasi']['adguard_luci_file'] == []
+    for pkg in ('adguardhome', 'luci-app-adguardhome', 'tailscale',
+                'sqm-scripts', 'kmod-sched-cake', 'ruby',
+                'ruby-yaml', 'luci-compat'):
+        assert pkg not in plan['packages_asu'], pkg
+    for app in SEMUA:
+        plan = plan_pilihan(app)
+        assert plan['aplikasi'] == {
+            x: x == app for x in SEMUA}, (app, plan['aplikasi'])
+        tertanam = [app] if app in (
+            'panel_dzawrt', 'jarviswrt', 'optimasi_starlink') else []
+        assert plan['package_tertanam'] == tertanam, app
+        unduh_apps = {x['aplikasi']
+                      for x in plan['tanam_aplikasi']['unduhan']}
+        if app == 'nikki':
+            assert unduh_apps == {'nikki'}, app
+        elif app == 'openclash':
+            assert unduh_apps == {'openclash', 'openclash-core'}, app
+        elif app == 'tomato':
+            assert unduh_apps == {'tomato'}, app
+        else:
+            assert unduh_apps == set(), (app, unduh_apps)
+        assert ('adguardhome' in plan['packages_asu']) is \
+            (app == 'adguard'), app
+        assert ('tailscale' in plan['packages_asu']) is \
+            (app == 'jarviswrt'), app
+        assert ('sqm-scripts' in plan['packages_asu']) is \
+            (app == 'optimasi_starlink'), app
+    print('PASS centang-persis-semua-off-satu-on')
+
     # 5. Cabang 24: Nikki/OpenClash .ipk upstream ikut, pilihan
     #    wwand otomatis ModemManager, modemdata dilewati.
     plan = dry_plan('--version', '24.10.8', '--nikki', 'true',
