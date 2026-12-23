@@ -76,8 +76,15 @@ jobs:
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
-      - name: Rootfs ASU resmi armsr/armv8
-        env: {GH_TOKEN: '${{ github.token }}'}
+      - name: Cache ImageBuilder armsr/armv8
+        uses: actions/cache@v4
+        with:
+          path: .ib-cache
+          key: imagebuilder-armsr-armv8-${{ inputs.version }}
+      - name: Rootfs armsr/armv8 (otomatis ImageBuilder, ASU cadangan)
+        env:
+          GH_TOKEN: '${{ github.token }}'
+          DZAWRT_IB_CACHE: '${{ github.workspace }}/.ib-cache'
         run: >-
           python3 scripts/build-hg680p-rootfs.py
           --version '${{ inputs.version }}' --out rootfs.tar.gz
@@ -93,12 +100,16 @@ jobs:
           --alat-tambahan '${{ inputs.alat_tambahan }}'
           --manajer-modem '${{ inputs.manajer_modem }}'
       - name: Cek kernel upstream (SHA256 tercatat)
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: python3 scripts/cek-kernel.py --sumber '${{ inputs.sumber_kernel }}' --kernel '${{ inputs.kernel }}'
       - name: Build RTL8189ES/FS Wi-Fi drivers for the selected kernel
         if: ${{ inputs.wifi_internal }}
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq gcc-aarch64-linux-gnu bc e2fsprogs
+          sudo apt-get install -y -qq gcc-aarch64-linux-gnu bc e2fsprogs btrfs-progs
           python3 scripts/build-8189.py --sumber '${{ inputs.sumber_kernel }}' --kernel '${{ inputs.kernel }}' --out wifi-8189
       - name: Paketkan HG680P S905X
         uses: ophub/amlogic-s9xxx-openwrt@main
@@ -126,6 +137,7 @@ jobs:
         run: |
           V="$(cat rootfs.tar.gz.version)"
           echo "Versi OpenWrt persis hasil deteksi otomatis: $V"
+          PILIHAN="$PILIHAN sumber_rootfs=$(cat rootfs.tar.gz.sumber)"
           bash scripts/collect-image.sh "$V" '${{ inputs.kernel }}' '${{ inputs.partition_mib }}' "$PILIHAN"
       - uses: actions/upload-artifact@v4
         with:
