@@ -199,17 +199,45 @@ wireless.default_radio2.disabled=1
         for name in ('etc/uci-defaults/99-zz-dzawrt-wifi-on',
                      'usr/lib/dzawrt/wifi-on.sh'):
             assert name in names and names[name].mode & 0o111
-        # Autoload driver: tanpa ini phy/menu Wireless hilang.
+        # Driver selektif: stack umum saja di modules.d, pemilih ID
+        # SDIO/USB terpasang dan aktif lewat rc.d.
         with tarfile.open(rootfs, 'r:gz') as tar:
-            isi = {n: tar.extractfile(names[n]).read().decode().split()
-                   for n in ('etc/modules.d/10-cfg80211',
-                             'etc/modules.d/20-usb-wifi',
-                             'etc/modules.d/30-sdio-wifi')}
-        assert isi['etc/modules.d/10-cfg80211'] == \
-            ['rfkill', 'cfg80211', 'mac80211']
-        assert isi['etc/modules.d/20-usb-wifi'] == ['rtl8xxxu']
-        assert isi['etc/modules.d/30-sdio-wifi'] == ['8189es', '8189fs']
+            isi = tar.extractfile(
+                names['etc/modules.d/10-cfg80211']).read().decode().split()
+        assert isi == ['rfkill', 'cfg80211', 'mac80211']
+        assert 'etc/modules.d/20-usb-wifi' not in names
+        assert 'etc/modules.d/30-sdio-wifi' not in names
+        assert names['etc/rc.d/S19dzawrt-wifi-driver'].issym()
+        assert names['usr/lib/dzawrt/wifi-driver.sh'].mode & 0o111
         print('PASS tanam-rootfs-gerbang')
+
+    # Pemilih driver: hanya modul cocok ID yang dimuat.
+    driver = ROOT / 'openwrt/hg680p/patch-wifi-on/usr/lib/dzawrt/wifi-driver.sh'
+    for nama, bus, vendor, device, harap in (
+            ('8189es', 'sdio', '0x024c', '0x8179', '8189es'),
+            ('8189fs', 'sdio', '0x024c', '0xf179', '8189fs'),
+            ('8188fu', 'usb', '0bda', 'f179', 'rtl8xxxu')):
+        with tempfile.TemporaryDirectory() as td:
+            td = pathlib.Path(td)
+            dev = td / f'sys/bus/{bus}/devices/dev0'
+            dev.mkdir(parents=True); (td / 'tmp').mkdir()
+            if bus == 'sdio':
+                (dev / 'vendor').write_text(vendor)
+                (dev / 'device').write_text(device)
+            else:
+                (dev / 'idVendor').write_text(vendor)
+                (dev / 'idProduct').write_text(device)
+            log = td / 'modprobe.log'
+            fake = td / 'modprobe'
+            fake.write_text(f'#!/bin/sh\necho "$@" >> {log}\n')
+            fake.chmod(0o755)
+            env = dict(os.environ, DZAWRT_WIFI_ROOT=str(td),
+                       DZAWRT_WIFI_MODPROBE=str(fake))
+            proc = subprocess.run(['sh', str(driver)], env=env,
+                                  capture_output=True, text=True)
+            assert proc.returncode == 0, proc.stderr
+            assert log.read_text().split() == [harap], (nama, log.read_text())
+            print(f'PASS driver-selektif-{nama}')
 
     print('Semua uji sandbox wifi-on lulus')
     return 0

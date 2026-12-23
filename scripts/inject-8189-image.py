@@ -14,9 +14,8 @@ packaging ophub terkini, mkfs.btrfs) ditulis lewat loop mount
 - baris modules.dep (dependensi cfg80211 + rfkill) dan
   modules.alias (alias SDIO) bila belum ada
 
-Autoload-nya sendiri sudah ada di rootfs lewat
-etc/modules.d/30-sdio-wifi (patch wifi-on), sesudah
-10-cfg80211 dan 20-usb-wifi. Gerbang akhir membaca kembali image:
+Pemilih driver di rootfs (wifi-driver.sh, patch wifi-on)
+memuat hanya modul yang cocok ID SDIO sesudah enumerasi. Gerbang akhir membaca kembali image:
 kedua .ko wajib ada di partisi rootfs, vermagic-nya wajib sama
 dengan manifest hasil compile, dan modules.dep/alias wajib
 menyebut keduanya. Gagal di sini menggagalkan build dengan pesan
