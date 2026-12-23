@@ -3,10 +3,10 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: Versi OpenWrt
+        description: Versi OpenWrt — patch terbaru terdeteksi otomatis saat Run (25.12.7 = patch terbaru saat ini; bila 25.12.8 rilis, otomatis memakai 25.12.8 dan nama image/Release menyebut 25.12.8)
         type: choice
-        default: '25.12.6'
-        options: ['25.12.6', '24.10.8']
+        default: '25.12.7'
+        options: ['25.12.7', '24.10.8']
       partition_mib:
         description: Partisi rootfs MiB
         type: choice
@@ -55,7 +55,7 @@ on:
         type: boolean
         default: false
       manajer_modem:
-        description: Manajer modem (wwand hanya 25.12.6)
+        description: Manajer modem (wwand hanya 25.12.7/cabang 25; 24.10.8 otomatis ModemManager)
         type: choice
         default: 'wwand'
         options: ['wwand', 'modemmanager']
@@ -69,6 +69,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Rootfs ASU resmi armsr/armv8
+        env: {GH_TOKEN: '${{ github.token }}'}
         run: >-
           python3 scripts/build-hg680p-rootfs.py
           --version '${{ inputs.version }}' --out rootfs.tar.gz
@@ -111,17 +112,21 @@ jobs:
             panel_dzawrt=${{ inputs.panel_dzawrt }}
             jarviswrt=${{ inputs.jarviswrt }} optimasi_starlink=${{ inputs.optimasi_starlink }}
             manajer_modem=${{ inputs.manajer_modem }}
-        run: bash scripts/collect-image.sh '${{ inputs.version }}' '${{ inputs.kernel }}' '${{ inputs.partition_mib }}' "$PILIHAN"
+        run: |
+          V="$(cat rootfs.tar.gz.version)"
+          echo "Versi OpenWrt persis hasil deteksi otomatis: $V"
+          bash scripts/collect-image.sh "$V" '${{ inputs.kernel }}' '${{ inputs.partition_mib }}' "$PILIHAN"
       - uses: actions/upload-artifact@v4
         with:
           name: 'hg680p-${{ inputs.sumber_kernel }}-${{ inputs.kernel }}'
           path: dist/*
-          retention-days: 7
-      - name: Release per kernel (ophub/Flippy tidak saling mengganti)
+          retention-days: 90
+      - name: Publish release (previous releases are kept)
         env: {GH_TOKEN: '${{ github.token }}'}
         run: |
           cabang='${{ inputs.kernel }}'
           cabang="${cabang%.y}"
-          tag="latest-hg680p-${{ inputs.sumber_kernel }}-${cabang}"
-          judul="HG680P ${{ inputs.sumber_kernel }} ${{ inputs.kernel }} Terbaru"
-          bash scripts/publish-latest.sh "$tag" "$judul" dist/notes.md "hg680p-${{ inputs.sumber_kernel }}-" dist/*.img.gz dist/SHA256SUMS.txt
+          V="$(cat rootfs.tar.gz.version)"
+          tag="hg680p-openwrt-$V-${{ inputs.sumber_kernel }}-${cabang}"
+          judul="HG680P OpenWrt $V ${{ inputs.sumber_kernel }} ${{ inputs.kernel }}"
+          bash scripts/publish-latest.sh "$tag" "$judul" dist/notes.md "hg680p-openwrt-$V-${{ inputs.sumber_kernel }}-" dist/*.img.gz dist/SHA256SUMS.txt
