@@ -104,38 +104,65 @@ VENDOR_SHA256 = {
 
 APPS_SCRIPT = '''#!/bin/sh
 # Pasang aplikasi DzaWrt tertanam (offline, dependensi sudah di rootfs).
+# Gagal apa pun -> exit 1: penanda .installed tidak ditulis init
+# S99 dan pemasangan dicoba lagi boot berikutnya. Exit 0 hanya
+# untuk sukses penuh.
 LOG=/root/dzawrt-apps/install.log
 mkdir -p /root/dzawrt-apps
+rc=0
 {
 echo "== Pasang aplikasi DzaWrt $(date) =="
+found=0
 if ls /root/dzawrt-apps/*.apk >/dev/null 2>&1; then
+  found=1
   if command -v apk >/dev/null 2>&1; then
     timeout 600 apk add --allow-untrusted /root/dzawrt-apps/*.apk </dev/null
+    st=$?
+    echo "pasang .apk rc=$st"
+    [ "$st" = 0 ] || rc=1
   else
-    echo "apk tidak ditemukan, .apk tertanam dilewati"
+    echo "GAGAL: apk tidak ditemukan untuk .apk tertanam"
+    rc=1
   fi
 fi
 if ls /root/dzawrt-apps/*.ipk >/dev/null 2>&1; then
+  found=1
   if command -v opkg >/dev/null 2>&1; then
     timeout 600 opkg install /root/dzawrt-apps/*.ipk </dev/null
+    st=$?
+    echo "pasang .ipk rc=$st"
+    [ "$st" = 0 ] || rc=1
   else
-    echo "opkg tidak ditemukan, .ipk tertanam dilewati"
+    echo "GAGAL: opkg tidak ditemukan untuk .ipk tertanam"
+    rc=1
   fi
 fi
 if [ -f /root/dzawrt-apps/clash_meta ]; then
+  found=1
   mkdir -p /etc/openclash/core
-  cp /root/dzawrt-apps/clash_meta /etc/openclash/core/clash_meta
-  chmod 755 /etc/openclash/core/clash_meta
-  echo "Core OpenClash terpasang di /etc/openclash/core/clash_meta"
+  if cp /root/dzawrt-apps/clash_meta /etc/openclash/core/clash_meta && \\
+     chmod 755 /etc/openclash/core/clash_meta; then
+    echo "Core OpenClash terpasang di /etc/openclash/core/clash_meta"
+  else
+    echo "GAGAL: salin core OpenClash"
+    rc=1
+  fi
 fi
-echo "== Selesai =="
+[ "$found" = 1 ] || { echo "GAGAL: tidak ada aplikasi tertanam"; rc=1; }
+echo "== Selesai rc=$rc =="
 } >> "$LOG" 2>&1
-exit 0
+exit $rc
 '''
 
 # Installer jalan init S99 latar belakang sesudah network/LuCI,
 # BUKAN uci-defaults/S10boot (postinst menggantung di sana membuat
-# LAN/LuCI tidak naik). Gagal dicoba lagi boot berikutnya.
+# LAN/LuCI tidak naik). flock berbatas waktu (flock -w, cadangan
+# flock -n bila -w tidak didukung) agar antrean installer tidak
+# menunggu tanpa batas; fd 9 ditutup untuk installer (9>&-) agar
+# daemon anak postinst tidak mewarisi kunci flock. Timeout keras
+# installer tetap 900 detik. Gagal: dicatat di log, penanda tidak
+# ditulis, exit jujur dari subshell latar belakang, dicoba lagi
+# boot berikutnya; start() selalu kembali 0 agar boot tidak tertahan.
 INIT_APPS = """#!/bin/sh /etc/rc.common
 START=99
 STOP=10
@@ -143,19 +170,28 @@ start() {
   [ -f /root/dzawrt-apps/.installed ] && return 0
   (
     exec 9>/tmp/dzawrt-firstboot.lock
-    flock 9 2>/dev/null
-    [ -f /root/dzawrt-apps/.installed ] && exit 0
-    if timeout 900 /usr/libexec/dzawrt-firstboot-apps </dev/null; then
-      touch /root/dzawrt-apps/.installed
+    if ! flock -w "${DZAWRT_FLOCK_WAIT:-2700}" 9 2>/dev/null && \\
+       ! flock -n 9 2>/dev/null; then
+      mkdir -p /root/dzawrt-apps
+      echo "$(date) GAGAL ambil flock installer, dicoba lagi boot berikutnya" >> /root/dzawrt-apps/install.log
+      exit 1
     fi
+    [ -f /root/dzawrt-apps/.installed ] && exit 0
+    timeout "${DZAWRT_INSTALL_TIMEOUT:-900}" /usr/libexec/dzawrt-firstboot-apps </dev/null 9>&-
+    rc=$?
+    if [ "$rc" = 0 ]; then
+      mkdir -p /root/dzawrt-apps
+      touch /root/dzawrt-apps/.installed
+    else
+      mkdir -p /root/dzawrt-apps
+      echo "$(date) GAGAL pasang aplikasi rc=$rc, penanda tidak ditulis, dicoba lagi boot berikutnya" >> /root/dzawrt-apps/install.log
+    fi
+    exit $rc
   ) </dev/null >/dev/null 2>&1 &
   return 0
 }
 """
 
-# Installer jalan init S99 latar belakang sesudah network/LuCI,
-# BUKAN uci-defaults/S10boot (postinst menggantung di sana membuat
-# LAN/LuCI tidak naik). Gagal dicoba lagi boot berikutnya.
 INIT_WWAND = """#!/bin/sh /etc/rc.common
 START=99
 STOP=10
@@ -163,11 +199,21 @@ start() {
   [ -f /root/wwand-packages/.installed ] && return 0
   (
     exec 9>/tmp/dzawrt-firstboot.lock
-    flock 9 2>/dev/null
-    [ -f /root/wwand-packages/.installed ] && exit 0
-    if timeout 900 /usr/libexec/dzawrt-firstboot-wwand </dev/null; then
-      touch /root/wwand-packages/.installed
+    if ! flock -w "${DZAWRT_FLOCK_WAIT:-2700}" 9 2>/dev/null && \\
+       ! flock -n 9 2>/dev/null; then
+      echo "$(date) GAGAL ambil flock installer, dicoba lagi boot berikutnya" >> /root/wwand-install.log
+      exit 1
     fi
+    [ -f /root/wwand-packages/.installed ] && exit 0
+    timeout "${DZAWRT_INSTALL_TIMEOUT:-900}" /usr/libexec/dzawrt-firstboot-wwand </dev/null 9>&-
+    rc=$?
+    if [ "$rc" = 0 ]; then
+      mkdir -p /root/wwand-packages
+      touch /root/wwand-packages/.installed
+    else
+      echo "$(date) GAGAL pasang wwand rc=$rc, penanda tidak ditulis, dicoba lagi boot berikutnya" >> /root/wwand-install.log
+    fi
+    exit $rc
   ) </dev/null >/dev/null 2>&1 &
   return 0
 }
@@ -175,13 +221,220 @@ start() {
 
 WWAND_SCRIPT = '''#!/bin/sh
 # Pasang wwand tertanam offline saat boot pertama (cabang 25, .apk).
+# Gagal apa pun (pasang/enable/start) -> exit 1: penanda .installed
+# tidak ditulis init S99 dan dicoba lagi boot berikutnya.
 LOG=/root/wwand-install.log
-if ls /root/wwand-packages/*.apk >/dev/null 2>&1; then
-  timeout 600 apk add --allow-untrusted /root/wwand-packages/*.apk </dev/null >>"$LOG" 2>&1 && \\
-    /etc/init.d/wwand enable >>"$LOG" 2>&1 && /etc/init.d/wwand start >>"$LOG" 2>&1
+rc=0
+{
+echo "== Pasang wwand DzaWrt $(date) =="
+if ! ls /root/wwand-packages/*.apk >/dev/null 2>&1; then
+  echo "GAGAL: tidak ada .apk wwand tertanam"
+  rc=1
+elif ! command -v apk >/dev/null 2>&1; then
+  echo "GAGAL: apk tidak ditemukan untuk .apk wwand tertanam"
+  rc=1
+else
+  timeout 600 apk add --allow-untrusted /root/wwand-packages/*.apk </dev/null
+  st=$?
+  echo "pasang wwand rc=$st"
+  [ "$st" = 0 ] || rc=1
+  if [ "$rc" = 0 ] && [ ! -x /etc/init.d/wwand ]; then
+    echo "GAGAL: /etc/init.d/wwand tidak ada sesudah pasang"
+    rc=1
+  fi
+  if [ "$rc" = 0 ]; then
+    timeout 60 /etc/init.d/wwand enable </dev/null
+    st=$?
+    echo "wwand enable rc=$st"
+    [ "$st" = 0 ] || rc=1
+  fi
+  if [ "$rc" = 0 ]; then
+    timeout 60 /etc/init.d/wwand start </dev/null
+    st=$?
+    echo "wwand start rc=$st"
+    [ "$st" = 0 ] || rc=1
+  fi
 fi
-exit 0
+echo "== Selesai rc=$rc =="
+} >> "$LOG" 2>&1
+exit $rc
 '''
+
+# Guard DNS AdGuard Home: dnsmasq TIDAK diarahkan ke
+# 127.0.0.1#5353 sejak boot pertama. Forwarding hanya dipasang
+# sesudah wizard selesai (config ada, user terdaftar) dan AdGuard
+# benar-benar menjawab query DNS di port config-nya; sebelum itu,
+# dan bila AdGuard mati/dihapus, forwarding dilepas bersih dan
+# dnsmasq kembali ke upstream WAN. Jalan latar belakang lewat
+# procd (S99 sesudah LuCI), semua cek berbatas timeout.
+ADGUARD_DNS_SCRIPT = '''#!/bin/sh
+# DzaWrt AdGuard DNS guard.
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+INTERVAL="${DZAWRT_AGH_INTERVAL:-20}"
+case "$INTERVAL" in ''|*[!0-9]*|0) INTERVAL=20 ;; esac
+PROBE_TIMEOUT="${DZAWRT_AGH_PROBE_TIMEOUT:-4}"
+case "$PROBE_TIMEOUT" in ''|*[!0-9]*|0) PROBE_TIMEOUT=4 ;; esac
+TMPDIR_AGH="${DZAWRT_AGH_TMP:-/tmp}"
+STATE="$TMPDIR_AGH/dzawrt-adguard-dns.healthy"
+FAILFILE="$TMPDIR_AGH/dzawrt-adguard-dns.fails"
+UCI="${DZAWRT_UCI:-uci}"
+DNSMASQ_INIT="${DZAWRT_DNSMASQ_INIT:-/etc/init.d/dnsmasq}"
+PORT=""
+
+log() {
+  logger -t dzawrt-adguard-dns "$*" 2>/dev/null
+  echo "dzawrt-adguard-dns: $*"
+}
+
+config_file() {
+  for f in "${DZAWRT_AGH_CONFIG:-}" \\
+           "$($UCI -q get adguardhome.config.config_file 2>/dev/null)" \\
+           "$($UCI -q get adguardhome.@adguardhome[0].config_file 2>/dev/null)" \\
+           /etc/adguardhome.yaml /etc/adguardhome/adguardhome.yaml \\
+           /etc/AdGuardHome/AdGuardHome.yaml; do
+    [ -n "$f" ] && [ -s "$f" ] && { echo "$f"; return 0; }
+  done
+  return 1
+}
+
+# Wizard selesai = config memuat seksi dns: dan user terdaftar.
+wizard_done() {
+  grep -q '^dns:' "$1" 2>/dev/null || return 1
+  awk '/^users:/{u=1;next} /^[^[:space:]]/{u=0} u && /name:/{found=1} END{exit !found}' "$1" 2>/dev/null
+}
+
+dns_port() {
+  awk '/^dns:/{d=1;next} /^[^[:space:]]/{d=0} d && /^[[:space:]]+port:/{gsub(/[^0-9]/,"",$2); print $2; exit}' "$1" 2>/dev/null
+}
+
+# Query DNS nyata (root NS): jawaban apa pun >=12 byte berarti
+# listener hidup dan menjawab, bukan sekadar socket terbuka.
+probe() {
+  if command -v bash >/dev/null 2>&1; then
+    n="$(timeout "$PROBE_TIMEOUT" bash -c '
+      exec 3<>"/dev/udp/127.0.0.1/$1" || exit 1
+      printf "\\x12\\x34\\x01\\x00\\x00\\x01\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x02\\x00\\x01" >&3 || exit 1
+      head -c 12 <&3 | wc -c
+    ' _ "$1" 2>/dev/null | tr -d ' ')"
+    [ "${n:-0}" -ge 12 ] 2>/dev/null
+    return $?
+  fi
+  pidof adguardhome >/dev/null 2>&1 || \\
+    pidof AdGuardHome >/dev/null 2>&1 || return 1
+  hex="$(printf '%04X' "$1")"
+  grep -qi ":$hex " /proc/net/udp /proc/net/udp6 2>/dev/null
+}
+
+healthy() {
+  cfg="$(config_file)" || return 1
+  wizard_done "$cfg" || return 1
+  PORT="$(dns_port "$cfg")"
+  # Port 53: AdGuard melayani DNS sendiri, forwarding dnsmasq ke
+  # 127.0.0.1#53 akan berputar; bukan urusan guard ini.
+  case "$PORT" in ''|*[!0-9]*|53) return 1 ;; esac
+  probe "$PORT"
+}
+
+servers_now() {
+  $UCI -q get 'dhcp.@dnsmasq[0].server' 2>/dev/null
+}
+
+apply_on() {
+  entry="127.0.0.1#$1"
+  servers="$(servers_now)"
+  case " $servers " in *" $entry "*) return 0 ;; esac
+  $UCI add_list "dhcp.@dnsmasq[0].server=$entry" 2>/dev/null || return 1
+  # Kunci dnsmasq ke AdGuard hanya bila tidak ada server lain
+  # pilihan pengguna; server lain tidak disentuh.
+  [ -z "$servers" ] && \\
+    $UCI set 'dhcp.@dnsmasq[0].noresolv=1' 2>/dev/null
+  $UCI commit dhcp 2>/dev/null || return 1
+  timeout 10 "$DNSMASQ_INIT" reload </dev/null >/dev/null 2>&1
+  log "dnsmasq diarahkan ke AdGuard Home $entry"
+}
+
+apply_off() {
+  servers="$(servers_now)"
+  changed=0
+  for entry in "127.0.0.1#5353" ${PORT:+"127.0.0.1#$PORT"}; do
+    case " $servers " in
+      *" $entry "*)
+        $UCI del_list "dhcp.@dnsmasq[0].server=$entry" 2>/dev/null && \\
+          changed=1
+        ;;
+    esac
+  done
+  [ "$changed" = 1 ] || return 0
+  # Tanpa server tersisa, noresolv wajib dibuka lagi agar dnsmasq
+  # kembali memakai upstream WAN, bukan tanpa upstream sama sekali.
+  if [ -z "$(servers_now)" ] && \\
+     [ "$($UCI -q get 'dhcp.@dnsmasq[0].noresolv' 2>/dev/null)" = 1 ]; then
+    $UCI set 'dhcp.@dnsmasq[0].noresolv=0' 2>/dev/null
+  fi
+  $UCI commit dhcp 2>/dev/null || return 1
+  timeout 10 "$DNSMASQ_INIT" reload </dev/null >/dev/null 2>&1
+  log "forwarding AdGuard dilepas, dnsmasq kembali ke upstream WAN"
+}
+
+check_once() {
+  if healthy; then
+    echo 0 > "$FAILFILE" 2>/dev/null
+    touch "$STATE" 2>/dev/null
+    apply_on "$PORT"
+  elif [ -f "$STATE" ]; then
+    # Pernah sehat boot ini: restart sesaat AdGuard tidak boleh
+    # mengocok dnsmasq; lepas sesudah 3 cek gagal berurutan.
+    fails="$(cat "$FAILFILE" 2>/dev/null)"
+    case "$fails" in ''|*[!0-9]*) fails=0 ;; esac
+    fails=$((fails + 1))
+    echo "$fails" > "$FAILFILE" 2>/dev/null
+    if [ "$fails" -ge 3 ]; then
+      apply_off
+      rm -f "$STATE"
+    fi
+  else
+    # Belum pernah sehat boot ini (wizard belum selesai atau
+    # AdGuard tidak ada): forwarding basi dilepas segera.
+    apply_off
+  fi
+}
+
+ensure_sysupgrade_keep() {
+  conf="${DZAWRT_SYSUPGRADE_CONF:-/etc/sysupgrade.conf}"
+  [ -f "$conf" ] || return 0
+  for f in /usr/libexec/dzawrt-adguard-dns \\
+           /etc/init.d/dzawrt-adguard-dns \\
+           /etc/rc.d/S99dzawrt-adguard-dns; do
+    grep -qxF "$f" "$conf" 2>/dev/null || echo "$f" >> "$conf"
+  done
+}
+
+ensure_sysupgrade_keep
+if [ "$1" = "--once" ] || [ -n "${DZAWRT_AGH_ONCE:-}" ]; then
+  check_once
+  exit 0
+fi
+while :; do
+  check_once
+  sleep "$INTERVAL"
+done
+'''
+
+INIT_ADGUARD_DNS = """#!/bin/sh /etc/rc.common
+# DzaWrt AdGuard DNS guard: latar belakang sesudah LuCI (S99),
+# diawasi procd; boot tidak pernah menunggu guard ini.
+USE_PROCD=1
+START=99
+STOP=10
+start_service() {
+  procd_open_instance
+  procd_set_param command /usr/libexec/dzawrt-adguard-dns
+  procd_set_param respawn 3600 5 0
+  procd_set_param stdout 1
+  procd_set_param stderr 1
+  procd_close_instance
+}
+"""
 
 # Auto-fix wwand DzaWrt: file yang sama dengan menu Auto-Fix panel,
 # ditanam langsung ke image hanya bila manajer modem wwand dipilih.
@@ -283,6 +536,9 @@ STRIP_FILES = ('root/dzawrt-apps', 'root/wwand-packages',
                'usr/libexec/dzawrt-firstboot-wwand',
                'etc/init.d/dzawrt-firstboot-wwand',
                'etc/rc.d/S99dzawrt-firstboot-wwand',
+               'usr/libexec/dzawrt-adguard-dns',
+               'etc/init.d/dzawrt-adguard-dns',
+               'etc/rc.d/S99dzawrt-adguard-dns',
                ) + AUTOFIX_FILES + MM_AUTOFIX_FILES
 
 
@@ -469,7 +725,8 @@ def collect(version, nikki, openclash, tomato, manajer_modem, adguard=False):
     return files, wwand_files
 
 
-def plant(rootfs_path, files, wwand_files, mm_autofix=False):
+def plant(rootfs_path, files, wwand_files, mm_autofix=False,
+          adguard=False):
     """Tulis ulang rootfs: buang tanam lama, tanam yang terpilih."""
     rootfs_path = pathlib.Path(rootfs_path)
     tmp = rootfs_path.with_suffix('.apps.tmp.gz')
@@ -532,6 +789,22 @@ def plant(rootfs_path, files, wwand_files, mm_autofix=False):
             info.size = len(script)
             info.mode = 0o755
             dst.addfile(info, io.BytesIO(script))
+        if adguard:
+            for name, text in (
+                    ('usr/libexec/dzawrt-adguard-dns',
+                     ADGUARD_DNS_SCRIPT),
+                    ('etc/init.d/dzawrt-adguard-dns',
+                     INIT_ADGUARD_DNS)):
+                data = text.encode()
+                info = tarfile.TarInfo(name)
+                info.size = len(data)
+                info.mode = 0o755
+                dst.addfile(info, io.BytesIO(data))
+            info = tarfile.TarInfo('etc/rc.d/S99dzawrt-adguard-dns')
+            info.type = tarfile.SYMTYPE
+            info.linkname = '../init.d/dzawrt-adguard-dns'
+            info.mode = 0o777
+            dst.addfile(info)
         if mm_autofix:
             for rel in MM_AUTOFIX_FILES:
                 data = (MM_AUTOFIX_DIR / rel).read_bytes()
@@ -548,7 +821,8 @@ def plant(rootfs_path, files, wwand_files, mm_autofix=False):
     tmp.replace(rootfs_path)
 
 
-def gate(rootfs_path, files, wwand_files, mm_autofix=False):
+def gate(rootfs_path, files, wwand_files, mm_autofix=False,
+         adguard=False):
     """Gerbang sandbox: isi tanam benar-benar ada dan sehat."""
     with tarfile.open(rootfs_path, 'r:gz') as tar:
         members = {m.name.lstrip('./'): m for m in tar.getmembers()}
@@ -568,10 +842,23 @@ def gate(rootfs_path, files, wwand_files, mm_autofix=False):
                 assert members[rel].mode & 0o111, rel
             else:
                 assert rel not in members, rel
+        for rel in ('usr/libexec/dzawrt-adguard-dns',
+                    'etc/init.d/dzawrt-adguard-dns',
+                    'etc/rc.d/S99dzawrt-adguard-dns'):
+            if adguard:
+                assert rel in members, rel
+            else:
+                assert rel not in members, rel
         for script in ('etc/uci-defaults/99-zz-dzawrt-apps',
                        'etc/uci-defaults/98-dzawrt-wwand',
                        'etc/uci-defaults/97-dzawrt-wwan-autofix',
-                       'etc/uci-defaults/97-dzawrt-mm-autofix') + \
+                       'etc/uci-defaults/97-dzawrt-mm-autofix',
+                       'usr/libexec/dzawrt-firstboot-apps',
+                       'etc/init.d/dzawrt-firstboot-apps',
+                       'usr/libexec/dzawrt-firstboot-wwand',
+                       'etc/init.d/dzawrt-firstboot-wwand',
+                       'usr/libexec/dzawrt-adguard-dns',
+                       'etc/init.d/dzawrt-adguard-dns') + \
                 AUTOFIX_FILES + MM_AUTOFIX_FILES:
             member = members.get(script)
             if member is None:
@@ -604,8 +891,8 @@ def main(argv=None):
     files, wwand_files = collect(a.version, a.nikki, a.openclash,
                                  a.tomato, a.manajer_modem, a.adguard)
     mm_autofix = manajer_efektif(a.version, a.manajer_modem) == 'modemmanager'
-    plant(a.rootfs, files, wwand_files, mm_autofix)
-    gate(a.rootfs, files, wwand_files, mm_autofix)
+    plant(a.rootfs, files, wwand_files, mm_autofix, a.adguard)
+    gate(a.rootfs, files, wwand_files, mm_autofix, a.adguard)
     print(f'{len(files)} file aplikasi + {len(wwand_files)} file wwand '
           f'tertanam di {a.rootfs}')
     return 0

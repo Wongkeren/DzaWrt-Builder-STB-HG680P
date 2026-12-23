@@ -51,7 +51,8 @@ def parse_pilih(argv):
 INSTALL_SCRIPT = '''#!/bin/sh
 # Pasang package DzaWrt tertanam satu-satu (offline); satu gagal tidak menggagalkan yang lain.
 # Sesudah pasang rpcd di-reload agar objek ubus terdaftar (tanpa itu LuCI RPCError).
-# Gagal -> exit 1 agar uci-defaults ini dicoba lagi boot berikutnya.
+# Gagal -> exit 1, penanda .installed tidak ditulis, dicoba lagi
+# boot berikutnya oleh init S99.
 LOG=/root/dzawrt-packages/install.log
 mkdir -p /root/dzawrt-packages
 rc=0
@@ -71,9 +72,8 @@ done
 for f in $files; do
   found=1
   case "$f" in
-    # Timeout + stdin tertutup wajib: script ini jalan di uci-defaults
-    # (S10boot, sebelum network/LuCI). Install/postinst yang menggantung
-    # tanpa batas membuat boot pertama berhenti dan LAN/LuCI tidak naik.
+    # Timeout + stdin tertutup wajib: install/postinst yang
+    # menggantung tidak boleh menahan installer tanpa batas.
     *.apk) timeout 300 apk add --allow-untrusted "$f" </dev/null ;;
     *.ipk) timeout 300 opkg install "$f" </dev/null ;;
   esac
@@ -130,6 +130,13 @@ exit $rc
 # LAN/LuCI tidak pernah naik (terbukti NanoPi run #16/#17). Installer
 # jalan sebagai init S99 di latar belakang sesudah network/LuCI,
 # boot selesai tanpa menunggu; gagal dicoba lagi boot berikutnya.
+# flock berbatas waktu (flock -w, cadangan flock -n bila -w tidak
+# didukung): antrean installer tidak menunggu tanpa batas. fd 9
+# ditutup untuk installer (9>&-) agar daemon anak postinst tidak
+# mewarisi kunci flock. Timeout keras installer tetap 900 detik.
+# Gagal: dicatat di log, penanda tidak ditulis, exit jujur dari
+# subshell latar belakang, dicoba lagi boot berikutnya; start()
+# sendiri selalu kembali 0 agar boot/LuCI tidak tertahan.
 INIT = """#!/bin/sh /etc/rc.common
 START=99
 STOP=10
@@ -137,11 +144,23 @@ start() {
   [ -f /root/dzawrt-packages/.installed ] && return 0
   (
     exec 9>/tmp/dzawrt-firstboot.lock
-    flock 9 2>/dev/null
-    [ -f /root/dzawrt-packages/.installed ] && exit 0
-    if timeout 900 /usr/libexec/dzawrt-firstboot-packages </dev/null; then
-      touch /root/dzawrt-packages/.installed
+    if ! flock -w "${DZAWRT_FLOCK_WAIT:-2700}" 9 2>/dev/null && \\
+       ! flock -n 9 2>/dev/null; then
+      mkdir -p /root/dzawrt-packages
+      echo "$(date) GAGAL ambil flock installer, dicoba lagi boot berikutnya" >> /root/dzawrt-packages/install.log
+      exit 1
     fi
+    [ -f /root/dzawrt-packages/.installed ] && exit 0
+    timeout "${DZAWRT_INSTALL_TIMEOUT:-900}" /usr/libexec/dzawrt-firstboot-packages </dev/null 9>&-
+    rc=$?
+    if [ "$rc" = 0 ]; then
+      mkdir -p /root/dzawrt-packages
+      touch /root/dzawrt-packages/.installed
+    else
+      mkdir -p /root/dzawrt-packages
+      echo "$(date) GAGAL pasang package rc=$rc, penanda tidak ditulis, dicoba lagi boot berikutnya" >> /root/dzawrt-packages/install.log
+    fi
+    exit $rc
   ) </dev/null >/dev/null 2>&1 &
   return 0
 }

@@ -425,8 +425,8 @@ def main():
         pilihan = ('wifi_internal=false nikki=true openclash=false '
                    'tomato=true adguard=false '
                    'panel_dzawrt=false jarviswrt=true '
-                   'optimasi_starlink=true '
-                   'manajer_modem=modemmanager')
+                   'optimasi_starlink=true tinyfilemanager=false '
+                   'alat_tambahan=false manajer_modem=modemmanager')
         proc = subprocess.run(
             ['bash', str(ROOT / 'scripts/collect-image.sh'),
              '25.12.7', '6.12.y', '2048', pilihan],
@@ -439,6 +439,7 @@ def main():
                      'WiFi internal: tidak', 'Nikki', 'Tomato',
                      'JarvisWrt', 'Optimasi-Starlink',
                      'Optimasi Starlink=ya', 'ModemManager',
+                     'Tiny File Manager tidak dipilih',
                      'modemdata: ya', '## Update / isi',
                      '## Syarat dan langkah pasang (langkah demi langkah)',
                      '## Kelemahan / belum teruji',
@@ -501,6 +502,25 @@ def main():
     assert '/etc/init.d/rpcd reload' in inj
     assert '/usr/bin/dzawrt' in inj
     print('PASS tinyfm-rpcd-firstboot')
+    # Pilihan ringan + batas ASU 75 menit.
+    import json as _json
+    _r = subprocess.run([sys.executable, str(ROOT / 'scripts/build-hg680p-rootfs.py'),
+                         '--dry-run', '--tinyfilemanager', 'false',
+                         '--alat-tambahan', 'false'],
+                        capture_output=True, text=True)
+    _plan = _json.loads(_r.stdout)
+    assert _r.returncode == 0 and _plan['tinyfilemanager'] is False
+    assert not [x for x in _plan['packages_asu'] if x.startswith('php8')]
+    assert not ({'htop','nano','parted','e2fsprogs','fdisk','lsblk',
+                 'resize2fs','dosfstools'} & set(_plan['packages_asu']))
+    _r = subprocess.run([sys.executable, str(ROOT / 'scripts/build-hg680p-rootfs.py'),
+                         '--dry-run'], capture_output=True, text=True)
+    _plan = _json.loads(_r.stdout)
+    assert 'php8-fpm' in _plan['packages_asu'] and 'htop' in _plan['packages_asu']
+    _src = (ROOT / 'scripts/build-hg680p-rootfs.py').read_text()
+    assert 'ASU_TIMEOUT_MENIT = 75' in _src and 'Timeout menunggu ASU' in _src
+    assert (ROOT / 'workflow-siap/tests.yml').exists()
+    print('PASS pilihan-ringan-asu75')
     print('Semua uji sandbox pilihan lulus')
     return 0
 
