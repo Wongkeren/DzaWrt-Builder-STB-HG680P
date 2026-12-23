@@ -18,6 +18,7 @@ pilihan="${4:-}"
 wifi_internal=true; nikki=false; openclash=false; tomato=false
 adguard=false; panel_dzawrt=true; jarviswrt=false
 manajer_modem=wwand; sumber_kernel=ophub; optimasi_starlink=false
+tinyfilemanager=true; alat_tambahan=true
 for kv in $pilihan; do
   case "$kv" in
     wifi_internal=*) wifi_internal="${kv#*=}" ;;
@@ -30,6 +31,8 @@ for kv in $pilihan; do
     manajer_modem=*) manajer_modem="${kv#*=}" ;;
     sumber_kernel=*) sumber_kernel="${kv#*=}" ;;
     optimasi_starlink=*) optimasi_starlink="${kv#*=}" ;;
+    tinyfilemanager=*) tinyfilemanager="${kv#*=}" ;;
+    alat_tambahan=*) alat_tambahan="${kv#*=}" ;;
   esac
 done
 ya_tidak() { [ "$1" = "true" ] && echo "ya" || echo "tidak"; }
@@ -41,6 +44,8 @@ aplikasi=""
 [ "$panel_dzawrt" = "true" ] && aplikasi="$aplikasi panel-DzaWrt"
 [ "$jarviswrt" = "true" ] && aplikasi="$aplikasi JarvisWrt"
 [ "$optimasi_starlink" = "true" ] && aplikasi="$aplikasi Optimasi-Starlink"
+[ "$tinyfilemanager" = "true" ] && aplikasi="$aplikasi Tiny-File-Manager"
+[ "$alat_tambahan" = "true" ] && aplikasi="$aplikasi Alat-tambahan"
 [ -n "$aplikasi" ] || aplikasi=" (tidak ada)"
 case "$version" in
   25.*) modemdata="ya (selalu ikut, .apk cabang 25)" ;;
@@ -161,7 +166,7 @@ done
   echo "- Versi OpenWrt persis hasil deteksi otomatis saat Run: $version (patch stabil terbaru resmi OpenWrt, sama seperti firmware-selector.openwrt.org; dropdown workflow statis menyebut patch terbaru saat file workflow ditulis, build ini memakai hasil deteksi $version). Tag Release dan nama file image menyebut $version."
   for f in dist/*.img.gz; do echo "- File: \`$(basename "$f")\` ($(du -h "$f" | cut -f1))"; done
   echo "- Tanggal build (UTC): $(date -u '+%Y-%m-%d %H:%M')"
-  echo "- Pilihan workflow build ini: sumber_kernel=$sumber_kernel wifi_internal=$wifi_internal nikki=$nikki openclash=$openclash tomato=$tomato adguard=$adguard panel_dzawrt=$panel_dzawrt jarviswrt=$jarviswrt optimasi_starlink=$optimasi_starlink manajer_modem=$manajer_modem"
+  echo "- Pilihan workflow build ini: sumber_kernel=$sumber_kernel wifi_internal=$wifi_internal nikki=$nikki openclash=$openclash tomato=$tomato adguard=$adguard panel_dzawrt=$panel_dzawrt jarviswrt=$jarviswrt optimasi_starlink=$optimasi_starlink tinyfilemanager=$tinyfilemanager alat_tambahan=$alat_tambahan manajer_modem=$manajer_modem"
   echo
   echo "## Isi build terpilih"
   echo
@@ -193,12 +198,12 @@ done
   fi
   echo "- Rootfs dari ASU resmi OpenWrt (armsr/armv8), dipaketkan untuk board s905x, hostname Dza-Wrt, zona waktu Asia/Jakarta, dnsmasq-full, tethering USB."
   [ "$wifi_internal" = "true" ] && echo "- Patch wifi-on DzaWrt: AP internal aktif sendiri habis flash dengan SSID DzaWrt, aman bila radio belum terdeteksi (menunggu lewat hotplug, sekali berhasil tidak menyalakan ulang WiFi pilihan pengguna). Autoload etc/modules.d berurutan: 10-cfg80211 (rfkill/cfg80211/mac80211), 20-usb-wifi (rtl8xxxu, RTL8188FU, modul bawaan kernel), 30-sdio-wifi (8189es/8189fs, RTL8189ES/FS). Tanpa entri modules.d phy RTL8188FU tidak muncul dan menu Wireless LuCI hilang (terbukti Flippy 2026-12-21, sudah diperbaiki; hasil sesudah perbaikan belum teruji hardware). Modul 8189es/8189fs tidak ada di tarball kernel ophub/Flippy, jadi builder meng-compile-nya dari source publik GPL-2.0 jwrdegoede/rtl8189ES_linux (commit terpaku) mengikuti header kernel $sumber_kernel $kernel terpilih, vermagic diverifikasi sama persis dengan modul bawaan kernel itu, lalu ditanam ke partisi rootfs image; hanya chip yang benar-benar ada yang bind lewat ID SDIO-nya. Compile terbukti di sandbox untuk ophub dan Flippy cabang 6.12; cabang lain di-compile cara yang sama saat build dan build gagal jelas bila compile gagal, tetapi belum terbukti compile maupun hardware. Varian RTL8189ES/FS belum teruji di STB asli: uji microSD dulu, cek menu Network > Wireless dan SSID DzaWrt."
-  echo "- Package aplikasi/utilitas disamakan dengan builder NanoPi R5S (paritas): utilitas disk/filesystem, tethering iPhone, htop/nano/tar/wget-ssl/picocom, bash/yq, ppp/pppoe, zoneinfo-asia dan aplikasi pilihan yang sama tertanam; yang berbeda hanya package sistem/perangkat Amlogic S905X dan kernel ophub/Flippy. https-dns-proxy tidak disertakan."
-  echo "- Tiny File Manager tertanam (menu NAS > Tiny File Manager). Auth Tiny File Manager mati bawaan (use_auth=0) sejak boot pertama, tanpa login admin/admin terpisah; menu LuCI tetap di balik login LuCI, tetapi akses langsung /tinyfilemanager/ dari LAN ikut terbuka tanpa login, jadi jangan buka port web router ke WAN. Daftar file root langsung tampil habis flash (root_path langsung '/.', scandir tanpa gerbang is_readable, stat baris file cast aman, cache translasi, php.ini memory_limit 16M + session.save_path /tmp + log error PHP /tmp/php-error.log)."
+  echo "- Package aplikasi/utilitas disamakan dengan builder NanoPi R5S (paritas): tethering iPhone, tar/wget-ssl/picocom, bash/yq, ppp/pppoe, zoneinfo-asia dan aplikasi pilihan yang sama tertanam; yang berbeda hanya package sistem/perangkat Amlogic S905X dan kernel ophub/Flippy. Tiny File Manager + PHP dan alat tambahan (htop/nano/parted/e2fsprogs/fdisk/lsblk/resize2fs/dosfstools) adalah pilihan centang: tidak dicentang berarti tidak masuk rootfs, image lebih ringan. https-dns-proxy tidak disertakan."
+  if [ "$tinyfilemanager" = "true" ]; then echo "- Tiny File Manager tertanam (menu NAS > Tiny File Manager). Auth Tiny File Manager mati bawaan (use_auth=0) sejak boot pertama, tanpa login admin/admin terpisah; menu LuCI tetap di balik login LuCI, tetapi akses langsung /tinyfilemanager/ dari LAN ikut terbuka tanpa login, jadi jangan buka port web router ke WAN. Daftar file root langsung tampil habis flash (root_path langsung '/.', scandir tanpa gerbang is_readable, stat baris file cast aman, cache translasi, php.ini memory_limit 16M + session.save_path /tmp + log error PHP /tmp/php-error.log)."; else echo "- Tiny File Manager tidak dipilih: PHP dan file TinyFM tidak masuk rootfs build ini."; fi
   if [ "$nikki" = "true" ]; then case "$version" in 24.*) echo "- Nikki 1.27.0 + mihomo-meta 1.19.35 .ipk upstream tertanam, SHA256 tar dan .ipk terpaku, terpasang offline saat boot pertama.";; *) echo "- Nikki 1.27.0 + mihomo-meta 1.19.35 .apk tertanam dari feed resmi Nikki, SHA256 terpaku, terpasang offline saat boot pertama.";; esac; fi
   [ "$openclash" = "true" ] && echo "- OpenClash 0.48.002 tertanam format sesuai versi (24 .ipk upstream, 25 .apk), SHA256 terpaku, core mihomo 1.19.35 terpasang di /etc/openclash/core/clash_meta saat boot pertama."
   [ "$tomato" = "true" ] && echo "- Tomato Tunnel 1.8.2 + tambahan xray tertanam, SHA256 terpaku, terpasang offline saat boot pertama; autostart bawaan mati."
-  if [ "$adguard" = "true" ]; then case "$version" in 24.*) echo "- AdGuard Home: inti adguardhome dari feed resmi OpenWrt lewat ASU + LuCI AdGuard Home 24 buatan DzaWrt 1.0.2-r1 tertanam vendor, terpasang offline saat boot pertama (feed resmi 24 tidak menyediakan LuCI-nya); atur port DNS/web UI-nya agar tidak bentrok dengan dnsmasq-full (53) dan LuCI (80).";; *) echo "- AdGuard Home dari feed resmi OpenWrt lewat ASU (inti + luci-app-adguardhome resmi cabang 25); atur port DNS/web UI-nya agar tidak bentrok dengan dnsmasq-full (53) dan LuCI (80).";; esac; fi
+  if [ "$adguard" = "true" ]; then case "$version" in 24.*) echo "- AdGuard Home: inti adguardhome dari feed resmi OpenWrt lewat ASU + LuCI AdGuard Home 24 buatan DzaWrt 1.0.2-r1 tertanam vendor, terpasang offline saat boot pertama (feed resmi 24 tidak menyediakan LuCI-nya); atur port DNS AdGuard Home ke 5353 dan port web UI-nya agar tidak bentrok dengan dnsmasq-full (53) dan LuCI (80); selama wizard belum selesai dnsmasq tetap memakai upstream WAN, forwarding ke 127.0.0.1#5353 hanya dipasang guard DzaWrt sesudah wizard selesai dan AdGuard Home menjawab, dan dilepas bersih bila AdGuard Home mati/dihapus.";; *) echo "- AdGuard Home dari feed resmi OpenWrt lewat ASU (inti + luci-app-adguardhome resmi cabang 25); atur port DNS AdGuard Home ke 5353 dan port web UI-nya agar tidak bentrok dengan dnsmasq-full (53) dan LuCI (80); selama wizard belum selesai dnsmasq tetap memakai upstream WAN, forwarding ke 127.0.0.1#5353 hanya dipasang guard DzaWrt sesudah wizard selesai dan AdGuard Home menjawab, dan dilepas bersih bila AdGuard Home mati/dihapus.";; esac; fi
   if [ "$panel_dzawrt" = "true" ] || [ "$jarviswrt" = "true" ] || [ "$optimasi_starlink" = "true" ]; then
     echo "- Package DzaWrt terpilih (panel DzaWrt=$(ya_tidak "$panel_dzawrt"), JarvisWrt=$(ya_tidak "$jarviswrt"), Optimasi Starlink=$(ya_tidak "$optimasi_starlink")) diambil dari Release Builder Package OpenWrt versi yang sama, diverifikasi SHA256, wajib tertanam dan terpasang offline saat boot pertama; gagal unduh menggagalkan build, image tanpa package terpilih tidak diterbitkan; saklar JarvisWrt tetap OFF."
   else

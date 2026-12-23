@@ -54,6 +54,14 @@ on:
         description: Optimasi Starlink (dibuat oleh DzaWrt, saklar utama OFF)
         type: boolean
         default: false
+      tinyfilemanager:
+        description: Tiny File Manager + PHP (matikan untuk image lebih ringan)
+        type: boolean
+        default: true
+      alat_tambahan:
+        description: Alat tambahan htop/nano/parted/e2fsprogs/fdisk/lsblk/resize2fs/dosfstools (matikan untuk image lebih ringan)
+        type: boolean
+        default: true
       manajer_modem:
         description: Manajer modem (wwand hanya 25.12.7/cabang 25; 24.10.8 otomatis ModemManager)
         type: choice
@@ -81,6 +89,8 @@ jobs:
           --panel-dzawrt '${{ inputs.panel_dzawrt }}'
           --jarviswrt '${{ inputs.jarviswrt }}'
           --optimasi-starlink '${{ inputs.optimasi_starlink }}'
+          --tinyfilemanager '${{ inputs.tinyfilemanager }}'
+          --alat-tambahan '${{ inputs.alat_tambahan }}'
           --manajer-modem '${{ inputs.manajer_modem }}'
       - name: Cek kernel upstream (SHA256 tercatat)
         run: python3 scripts/cek-kernel.py --sumber '${{ inputs.sumber_kernel }}' --kernel '${{ inputs.kernel }}'
@@ -111,6 +121,7 @@ jobs:
             adguard=${{ inputs.adguard }}
             panel_dzawrt=${{ inputs.panel_dzawrt }}
             jarviswrt=${{ inputs.jarviswrt }} optimasi_starlink=${{ inputs.optimasi_starlink }}
+            tinyfilemanager=${{ inputs.tinyfilemanager }} alat_tambahan=${{ inputs.alat_tambahan }}
             manajer_modem=${{ inputs.manajer_modem }}
         run: |
           V="$(cat rootfs.tar.gz.version)"

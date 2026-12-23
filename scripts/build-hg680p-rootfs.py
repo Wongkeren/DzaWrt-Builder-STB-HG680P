@@ -23,6 +23,13 @@ APP_DEPS = {
 }
 APPS = ('nikki', 'openclash', 'tomato', 'adguard',
         'panel_dzawrt', 'jarviswrt', 'optimasi_starlink')
+# Pilihan centang ringan: mati = benar-benar tidak masuk rootfs ASU.
+PHP_PACKAGES = ('php8', 'php8-cgi', 'php8-fastcgi', 'php8-fpm',
+                'php8-mod-session', 'php8-mod-ctype', 'php8-mod-fileinfo',
+                'php8-mod-zip', 'php8-mod-iconv', 'php8-mod-mbstring')
+ALAT_TAMBAHAN = ('htop', 'nano', 'parted', 'e2fsprogs', 'fdisk', 'lsblk',
+                 'resize2fs', 'dosfstools')
+ASU_TIMEOUT_MENIT = 75  # antrean ASU resmi bisa lama; dulu 40 menit kurang
 
 
 def bool_arg(value):
@@ -46,6 +53,8 @@ def parse_args(argv=None):
     p.add_argument('--panel-dzawrt', type=bool_arg, default=True)
     p.add_argument('--jarviswrt', type=bool_arg, default=False)
     p.add_argument('--optimasi-starlink', type=bool_arg, default=False)
+    p.add_argument('--tinyfilemanager', type=bool_arg, default=True)
+    p.add_argument('--alat-tambahan', type=bool_arg, default=True)
     p.add_argument('--manajer-modem', choices=('wwand', 'modemmanager'),
                    default='wwand')
     p.add_argument('--dry-run', action='store_true',
@@ -100,6 +109,10 @@ def asu_packages(a):
     packages = list(dict.fromkeys(packages))
     if not a.wifi_internal:
         packages = [x for x in packages if x not in WIFI_PACKAGES]
+    if not a.tinyfilemanager:
+        packages = [x for x in packages if x not in PHP_PACKAGES]
+    if not a.alat_tambahan:
+        packages = [x for x in packages if x not in ALAT_TAMBAHAN]
     if a.manajer_modem == 'modemmanager':
         packages = [x for x in packages if x not in WWAND_DEPS]
         packages += MODEMMANAGER_PACKAGES
@@ -153,6 +166,8 @@ def plan(a):
         'wifi_internal': a.wifi_internal,
         'patch_wifi_on': a.wifi_internal,
         'aplikasi': {app: getattr(a, app) for app in APPS},
+        'tinyfilemanager': a.tinyfilemanager,
+        'alat_tambahan': a.alat_tambahan,
         'manajer_modem': a.manajer_modem,
         'manajer_modem_diminta': a.manajer_modem_diminta,
         'manajer_modem_otomatis': a.manajer_modem_otomatis,
@@ -223,6 +238,7 @@ def main(argv=None):
         return 0
     print('Pilihan build:', json.dumps(
         {k: rencana[k] for k in ('version', 'wifi_internal', 'aplikasi',
+                                 'tinyfilemanager', 'alat_tambahan',
                                  'manajer_modem')}, ensure_ascii=False))
     packages = rencana['packages_asu']
     # Workaround ASU 25.12.x openwrt:section.
@@ -243,7 +259,7 @@ def main(argv=None):
     request_hash = body.get('request_hash') or body.get('requestHash')
     if not request_hash:
         sys.exit('ASU tidak memberi request_hash: ' + json.dumps(body)[:2000])
-    for i in range(120):
+    for i in range(ASU_TIMEOUT_MENIT * 3):  # cek tiap 20 detik
         images = body.get('images') or []
         rootfs = next((x for x in images
                        if x.get('filesystem') == 'targz'
@@ -263,9 +279,13 @@ def main(argv=None):
                           a.out])
             else:
                 print('WiFi internal mati: patch wifi-on tidak ditanam')
-            run_step('Tanam Tiny File Manager',
-                     [sys.executable, str(ROOT / 'scripts/inject-tinyfm.py'),
-                      a.out])
+            if a.tinyfilemanager:
+                run_step('Tanam Tiny File Manager',
+                         [sys.executable, str(ROOT / 'scripts/inject-tinyfm.py'),
+                          a.out])
+            else:
+                print('Tiny File Manager mati: PHP dan file TinyFM '
+                      'tidak ditanam.')
             run_step('Tanam package DzaWrt terpilih',
                      [sys.executable, str(ROOT / 'scripts/inject-packages.py'),
                       a.version, a.out, '--pilih', ','.join(pilih_package(a))])
@@ -282,7 +302,10 @@ def main(argv=None):
         time.sleep(20)
         status, body = fetch_json(
             f'https://sysupgrade.openwrt.org/api/v1/build/{request_hash}')
-    sys.exit('Timeout menunggu ASU')
+    sys.exit(f'Timeout menunggu ASU {ASU_TIMEOUT_MENIT} menit: server '
+             'ASU resmi belum selesai (antrean/build lama). Ini bukan '
+             'kegagalan package; Run ulang saat ASU lebih sepi, atau '
+             'cek status di https://sysupgrade.openwrt.org/ .')
 
 
 if __name__ == '__main__':
