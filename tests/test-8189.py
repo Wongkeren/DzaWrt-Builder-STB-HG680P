@@ -161,6 +161,81 @@ def main():
     else:
         print('LEWAT tanam-image: debugfs/mkfs.ext4 tidak ada')
 
+    # Deteksi filesystem partisi: packaging ophub terkini rootfs
+    # btrfs (bukan ext4), debugfs tidak bisa membacanya.
+    inject = load('inject_8189', ROOT / 'scripts/inject-8189-image.py')
+    with tempfile.TemporaryDirectory() as td:
+        td = pathlib.Path(td)
+        palsu = td / 'btrfs.img'
+        with open(palsu, 'wb') as f:
+            f.truncate(1024 * 1024)
+            f.seek(65600)
+            f.write(b'_BHRfS_M')
+        assert inject.deteksi_fs(palsu) == 'btrfs'
+        palsu2 = td / 'ext.img'
+        with open(palsu2, 'wb') as f:
+            f.truncate(1024 * 1024)
+            f.seek(1080)
+            f.write(b'\x53\xef')
+        assert inject.deteksi_fs(palsu2) == 'ext'
+    print('PASS deteksi-fs-btrfs-ext')
+
+    # Tanam ke image rootfs btrfs sintetis bila mkfs.btrfs ada dan
+    # loop mount diizinkan (runner GitHub: sudo tanpa kata sandi).
+    if shutil.which('mkfs.btrfs'):
+        with tempfile.TemporaryDirectory() as td:
+            td = pathlib.Path(td)
+            rootdir = td / 'rootdir'
+            modul = rootdir / 'lib/modules' / UTS
+            modul.mkdir(parents=True)
+            (modul / 'modules.dep').write_text(
+                'kernel/net/wireless/cfg80211.ko: '
+                'kernel/net/rfkill/rfkill.ko\n')
+            (modul / 'modules.alias').write_text(
+                'alias platform:contoh contoh\n')
+            partisi = td / 'rootfs-btrfs.img'
+            ukuran_partisi = 256 * 1024 * 1024
+            with open(partisi, 'wb') as f:
+                f.truncate(ukuran_partisi)
+            proc = subprocess.run(
+                ['mkfs.btrfs', '-q', '-r', str(rootdir), str(partisi)],
+                capture_output=True, text=True)
+            assert proc.returncode == 0, proc.stderr
+            offset = 1024 * 1024
+            img = td / 'image.img'
+            with open(img, 'wb') as f:
+                f.truncate(offset + ukuran_partisi)
+                f.seek(offset)
+                f.write(partisi.read_bytes())
+                mbr = bytearray(512)
+                for i, (tipe, mulai, sektor) in enumerate((
+                        (0x0c, 2048, 1024),
+                        (0x83, offset // 512, ukuran_partisi // 512))):
+                    entri = 446 + i * 16
+                    mbr[entri + 4] = tipe
+                    struct.pack_into('<II', mbr, entri + 8, mulai, sektor)
+                mbr[510:512] = b'\x55\xaa'
+                f.seek(0)
+                f.write(mbr)
+            gz = td / 'openwrt_amlogic_s905x_k6.12.123.img.gz'
+            with open(img, 'rb') as src, gzip.open(gz, 'wb') as dst:
+                shutil.copyfileobj(src, dst)
+            folder = folder_modul(td)
+            proc = subprocess.run(
+                [sys.executable,
+                 str(ROOT / 'scripts/inject-8189-image.py'),
+                 '--modules', str(folder), str(gz)],
+                capture_output=True, text=True)
+            if proc.returncode != 0 and 'loop-mount' in proc.stderr:
+                print('LEWAT tanam-btrfs: loop mount tidak diizinkan '
+                      'di lingkungan ini')
+            else:
+                assert proc.returncode == 0, proc.stderr
+                assert 'btrfs' in proc.stdout
+                print('PASS tanam-image-btrfs')
+    else:
+        print('LEWAT tanam-btrfs: mkfs.btrfs tidak ada')
+
     # collect-image: WiFi menyala tanpa folder hasil compile = gagal
     # jelas, bukan image tanpa driver RTL8189ES/FS.
     with tempfile.TemporaryDirectory() as td:

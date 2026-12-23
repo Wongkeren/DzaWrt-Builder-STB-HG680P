@@ -119,9 +119,11 @@ for f in dist/*.img.gz; do gzip -t "$f"; done
 # Driver 8189es/fs ditanam ke partisi rootfs image; WiFi menyala
 # berarti wajib ikut, folder compile tidak ada = build gagal jelas.
 if [ "$wifi_internal" = "true" ] && [ "${DZA_SKIP_8189:-}" != "1" ]; then
+  echo "Tanam driver RTL8189ES/FS ke image..."
   python3 "$(dirname "$0")/inject-8189-image.py" \
     --modules "${DZA_8189_DIR:-wifi-8189}" dist/*.img.gz
 fi
+echo "Verifikasi boot image..."
 # Gerbang verifikasi boot: FAT32 wajib berisi zImage/uInitrd/DTB p212,
 # uEnv/extlinux menunjuk p212 + root=UUID. Gagal = Release tidak terbit.
 for f in dist/*.img.gz; do
