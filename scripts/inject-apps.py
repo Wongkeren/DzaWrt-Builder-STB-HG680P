@@ -116,7 +116,7 @@ found=0
 if ls /root/dzawrt-apps/*.apk >/dev/null 2>&1; then
   found=1
   if command -v apk >/dev/null 2>&1; then
-    timeout 600 apk add --allow-untrusted /root/dzawrt-apps/*.apk </dev/null
+    timeout 600 apk add --allow-untrusted --force-non-repository /root/dzawrt-apps/*.apk </dev/null
     st=$?
     echo "pasang .apk rc=$st"
     [ "$st" = 0 ] || rc=1
@@ -177,7 +177,7 @@ start() {
       exit 1
     fi
     [ -f /root/dzawrt-apps/.installed ] && exit 0
-    timeout "${DZAWRT_INSTALL_TIMEOUT:-900}" /usr/libexec/dzawrt-firstboot-apps </dev/null 9>&-
+    sleep "${DZAWRT_INSTALL_DELAY:-20}"; nice -n 10 timeout "${DZAWRT_INSTALL_TIMEOUT:-900}" /usr/libexec/dzawrt-firstboot-apps </dev/null 9>&-
     rc=$?
     if [ "$rc" = 0 ]; then
       mkdir -p /root/dzawrt-apps
@@ -205,7 +205,7 @@ start() {
       exit 1
     fi
     [ -f /root/wwand-packages/.installed ] && exit 0
-    timeout "${DZAWRT_INSTALL_TIMEOUT:-900}" /usr/libexec/dzawrt-firstboot-wwand </dev/null 9>&-
+    sleep "${DZAWRT_INSTALL_DELAY:-20}"; nice -n 10 timeout "${DZAWRT_INSTALL_TIMEOUT:-900}" /usr/libexec/dzawrt-firstboot-wwand </dev/null 9>&-
     rc=$?
     if [ "$rc" = 0 ]; then
       mkdir -p /root/wwand-packages
@@ -234,10 +234,18 @@ elif ! command -v apk >/dev/null 2>&1; then
   echo "GAGAL: apk tidak ditemukan untuk .apk wwand tertanam"
   rc=1
 else
-  timeout 600 apk add --allow-untrusted /root/wwand-packages/*.apk </dev/null
+  timeout 600 apk add --allow-untrusted --force-non-repository /root/wwand-packages/*.apk </dev/null
   st=$?
   echo "pasang wwand rc=$st"
   [ "$st" = 0 ] || rc=1
+  if [ "$rc" = 0 ]; then
+    for pkg in wwand wwand-qmi wwand-mbim wwand-ncm luci-app-wwand luci-proto-wwand; do
+      if ! apk info -e "$pkg" >/dev/null 2>&1; then
+        echo "GAGAL: package $pkg tidak terdaftar di apk"
+        rc=1
+      fi
+    done
+  fi
   if [ "$rc" = 0 ] && [ ! -x /etc/init.d/wwand ]; then
     echo "GAGAL: /etc/init.d/wwand tidak ada sesudah pasang"
     rc=1
@@ -419,6 +427,24 @@ while :; do
   sleep "$INTERVAL"
 done
 '''
+
+
+# Benih config AdGuard Home: DNS di 127.0.0.1:5353 sejak awal agar
+# wizard pertama tidak berebut port 53 dengan dnsmasq. users kosong
+# berarti wizard tetap jalan di web 3000; guard DNS baru mengarahkan
+# dnsmasq sesudah wizard selesai dan listener 5353 menjawab.
+ADGUARD_SEED = """http:
+  address: 0.0.0.0:3000
+users: []
+dns:
+  bind_hosts:
+    - 127.0.0.1
+  port: 5353
+  upstream_dns:
+    - 1.1.1.1
+    - 8.8.8.8
+"""
+ADGUARD_YAML = 'etc/adguardhome/adguardhome.yaml'
 
 INIT_ADGUARD_DNS = """#!/bin/sh /etc/rc.common
 # DzaWrt AdGuard DNS guard: latar belakang sesudah LuCI (S99),
@@ -730,12 +756,25 @@ def plant(rootfs_path, files, wwand_files, mm_autofix=False,
     """Tulis ulang rootfs: buang tanam lama, tanam yang terpilih."""
     rootfs_path = pathlib.Path(rootfs_path)
     tmp = rootfs_path.with_suffix('.apps.tmp.gz')
+    seed_adguard = False
+    if adguard:
+        seed_adguard = True
+        with tarfile.open(rootfs_path, 'r:gz') as src:
+            for member in src:
+                if member.name.lstrip('./') == ADGUARD_YAML and member.isfile():
+                    lama = src.extractfile(member).read().decode(errors='replace')
+                    # Config yang sudah wizard (ada user) tidak disentuh.
+                    if 'name:' in lama and 'users:' in lama:
+                        seed_adguard = False
+                    break
     with tarfile.open(rootfs_path, 'r:gz') as src, \
             tarfile.open(tmp, 'w:gz') as dst:
         for member in src:
             name = member.name.lstrip('./').rstrip('/')
             if name in STRIP_FILES or \
                     name.startswith(STRIP_PREFIXES):
+                continue
+            if seed_adguard and name == ADGUARD_YAML:
                 continue
             f = src.extractfile(member) if member.isfile() else None
             dst.addfile(member, f)
@@ -790,6 +829,12 @@ def plant(rootfs_path, files, wwand_files, mm_autofix=False,
             info.mode = 0o755
             dst.addfile(info, io.BytesIO(script))
         if adguard:
+            if seed_adguard:
+                data = ADGUARD_SEED.encode()
+                info = tarfile.TarInfo(ADGUARD_YAML)
+                info.size = len(data)
+                info.mode = 0o644
+                dst.addfile(info, io.BytesIO(data))
             for name, text in (
                     ('usr/libexec/dzawrt-adguard-dns',
                      ADGUARD_DNS_SCRIPT),

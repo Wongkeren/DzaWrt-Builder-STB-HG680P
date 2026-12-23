@@ -48,7 +48,7 @@ def run_init(init_text, root, env_extra=None):
     """Jalankan start() init S99; kembalikan (durasi, returncode)."""
     init = write_exec(root / 'init-under-test.sh',
                       localize(init_text, root))
-    env = dict(os.environ)
+    env = dict(os.environ, DZAWRT_INSTALL_DELAY='0')
     env.update(env_extra or {})
     t0 = time.time()
     proc = subprocess.run(
@@ -89,6 +89,10 @@ def test_static():
         assert '\nexit 0' not in script
     # 5353 hanya muncul di jalur pelepasan guard, bukan pemasangan
     # membabi buta sejak boot pertama.
+    assert '--force-non-repository' in apps.APPS_SCRIPT
+    assert '--force-non-repository' in apps.WWAND_SCRIPT
+    assert 'apk info -e' in apps.WWAND_SCRIPT
+    assert 'port: 5353' in apps.ADGUARD_SEED
     assert '127.0.0.1#5353' in apps.ADGUARD_DNS_SCRIPT
     assert 'wizard_done' in apps.ADGUARD_DNS_SCRIPT
     print('PASS statis-flock-exit-jujur')
@@ -250,7 +254,7 @@ def test_hanging_installer_luci_answers():
                 dur, rc = run_init(
                     pkgs.INIT, root,
                     {'DZAWRT_FLOCK_WAIT': '5',
-                     'DZAWRT_INSTALL_TIMEOUT': '1'})
+                     'DZAWRT_INSTALL_TIMEOUT': '1', 'DZAWRT_INSTALL_DELAY': '0'})
                 assert rc == 0 and dur < 1.5, (cycle, dur, rc)
                 with urllib.request.urlopen(url, timeout=3) as resp:
                     assert resp.status == 200, cycle
@@ -510,6 +514,7 @@ def test_plant_gate_adguard():
         apps.gate(rootfs, {}, {}, adguard=True)
         with tarfile.open(rootfs, 'r:gz') as tar:
             names = {m.name.lstrip('./') for m in tar.getmembers()}
+        assert 'etc/adguardhome/adguardhome.yaml' in names
         assert 'usr/libexec/dzawrt-adguard-dns' in names
         assert 'etc/rc.d/S99dzawrt-adguard-dns' in names
         # Pilihan AdGuard mati: guard hilang bersih.
@@ -645,7 +650,7 @@ def test_10_reboots():
             set_installer('wwand', 'sleep 30')
             dur, rc = run_init(inits['wwand'], root,
                                {'DZAWRT_FLOCK_WAIT': '5',
-                                'DZAWRT_INSTALL_TIMEOUT': '1'})
+                                'DZAWRT_INSTALL_TIMEOUT': '1', 'DZAWRT_INSTALL_DELAY': '0'})
             assert rc == 0 and dur < 1.5
             luci_ok()
             log = root / 'root/wwand-install.log'
