@@ -1,11 +1,25 @@
 #!/bin/sh
-# Patch wifi-on DzaWrt: AP internal (SSID DzaWrt, lan) aktif sendiri habis flash; sta tidak diubah.
-# Radio belum ada: berhenti tanpa error + hotplug menunggu. Sekali berhasil, penanda mencegah nyala ulang.
+# Patch wifi-on DzaWrt: AP internal aktif sendiri habis flash.
+#
+# Cara kerja:
+# 1. Hanya radio dengan PHY asli di /sys/class/ieee80211 yang
+#    dipertahankan. Section wireless tanpa PHY yang cocok (radio
+#    hantu Generic unknown dari config lama/kernel lain) dibersihkan
+#    beserta interface-nya, supaya Wireless Overview hanya
+#    menampilkan WiFi internal asli.
+# 2. Satu AP DzaWrt aktif di radio asli; AP ganda/SSID OpenWrt
+#    bawaan dibersihkan. Interface sta tidak diubah.
+# 3. PHY belum muncul (driver belum termuat): berhenti tanpa error,
+#    pasang pemicu hotplug, config tidak dibersihkan dulu.
+# 4. Sekali berhasil, penanda dibuat dan hotplug dicabut.
+#
 # Variabel DZAWRT_WIFI_* hanya untuk uji sandbox; di STB kosong.
 
 ROOT="${DZAWRT_WIFI_ROOT:-}"
 UCI="${DZAWRT_WIFI_UCI:-uci}"
 WIFI="${DZAWRT_WIFI_BIN:-wifi}"
+PHY_DIR="${DZAWRT_WIFI_PHY_DIR:-$ROOT/sys/class/ieee80211}"
+[ -n "$ROOT" ] || PHY_DIR="${DZAWRT_WIFI_PHY_DIR:-/sys/class/ieee80211}"
 MARKER="$ROOT/etc/dzawrt-wifi-on.done"
 HOTPLUG_DIR="$ROOT/etc/hotplug.d/ieee80211"
 HOTPLUG="$HOTPLUG_DIR/99-dzawrt-wifi-on"
@@ -20,7 +34,6 @@ install_hotplug() {
     mkdir -p "$HOTPLUG_DIR" 2>/dev/null || return 0
     cat > "$HOTPLUG" <<EOF
 #!/bin/sh
-# Pemicu patch wifi-on DzaWrt: radio baru muncul, aktifkan AP sekali.
 [ "\$ACTION" = "add" ] || exit 0
 [ -x "$SELF" ] && "$SELF" hotplug
 exit 0
@@ -32,64 +45,114 @@ finish_ok() {
     mkdir -p "$(dirname "$MARKER")" 2>/dev/null || true
     : > "$MARKER" 2>/dev/null || true
     rm -f "$HOTPLUG" 2>/dev/null || true
-    log "AP DzaWrt aktif, patch selesai"
-    # Hotplug sesudah boot: muat ulang WiFi agar AP langsung mengudara.
-    # Boot awal tidak perlu (netifd membaca konfigurasi sendiri).
+    log "AP DzaWrt aktif di radio asli, patch selesai"
     if [ "$1" = "hotplug" ]; then
         ( timeout 20 "$WIFI" reload >> "$LOG" 2>&1 ) &
     fi
     exit 0
 }
 
-# Konfigurasi belum ada: buat dulu dari radio yang terdeteksi.
-if ! "$UCI" -q show wireless >/dev/null 2>&1; then
-    "$WIFI" config >/dev/null 2>&1 || true
+phys=""
+for d in "$PHY_DIR"/phy*; do
+    [ -e "$d" ] || continue
+    phys="${phys:+$phys }$(basename "$d")"
+done
+if [ -z "$phys" ]; then
+    install_hotplug
+    log "PHY belum terdeteksi, menunggu hotplug"
+    exit 0
 fi
 
 sections() {
-    # Cetak nama section wireless bertipe $1.
     "$UCI" -q show wireless 2>/dev/null | \
         sed -n "s/^wireless\.\([^.=]*\)=$1\$/\1/p"
 }
 
-radios="$(sections wifi-device)"
-if [ -z "$radios" ]; then
-    # Radio belum terdeteksi (driver belum termuat / varian lain).
-    # Jangan gagalkan boot; tunggu lewat hotplug.
+if ! "$UCI" -q show wireless >/dev/null 2>&1; then
+    "$WIFI" config >/dev/null 2>&1 || true
+fi
+
+# Radio asli = option phy cocok PHY yang ada. Tanpa section cocok
+# (config hantu semua): bersihkan lalu buat ulang dari PHY asli.
+kept=""
+for radio in $(sections wifi-device); do
+    phy="$("$UCI" -q get "wireless.$radio.phy" 2>/dev/null)"
+    [ -n "$phy" ] || continue
+    case " $phys " in
+        *" $phy "*) kept="$kept $radio" ;;
+    esac
+done
+if [ -z "$kept" ]; then
+    for sec in $(sections wifi-iface) $(sections wifi-device); do
+        "$UCI" -q delete "wireless.$sec" 2>/dev/null || true
+    done
+    "$UCI" commit wireless 2>/dev/null || true
+    rm -f "$ROOT/etc/config/wireless" 2>/dev/null || true
+    "$WIFI" config >/dev/null 2>&1 || true
+    for radio in $(sections wifi-device); do
+        phy="$("$UCI" -q get "wireless.$radio.phy" 2>/dev/null)"
+        [ -n "$phy" ] || continue
+        case " $phys " in
+            *" $phy "*) kept="$kept $radio" ;;
+        esac
+    done
+fi
+if [ -z "$kept" ]; then
     install_hotplug
-    log "radio belum terdeteksi, menunggu hotplug"
+    log "PHY ada tetapi config radio belum terbentuk, menunggu hotplug"
     exit 0
 fi
 
 changed=0
-for radio in $radios; do
+# Bersihkan radio hantu + interface-nya.
+for radio in $(sections wifi-device); do
+    case " $kept " in
+        *" $radio "*) ;;
+        *)
+            for iface in $(sections wifi-iface); do
+                if [ "$("$UCI" -q get "wireless.$iface.device" 2>/dev/null)" = "$radio" ]; then
+                    "$UCI" -q delete "wireless.$iface" 2>/dev/null || true
+                fi
+            done
+            "$UCI" -q delete "wireless.$radio" 2>/dev/null || true
+            changed=1
+            log "radio hantu $radio dibersihkan"
+            ;;
+    esac
+done
+
+first_radio="$(echo $kept | cut -d' ' -f1)"
+for radio in $kept; do
     "$UCI" set "wireless.$radio.disabled=0" 2>/dev/null && changed=1
     if [ -z "$("$UCI" -q get "wireless.$radio.country" 2>/dev/null)" ]; then
         "$UCI" set "wireless.$radio.country=ID" 2>/dev/null || true
     fi
 done
 
-ap_found=0
+ap_kept=""
 for iface in $(sections wifi-iface); do
     mode="$("$UCI" -q get "wireless.$iface.mode" 2>/dev/null)"
+    dev="$("$UCI" -q get "wireless.$iface.device" 2>/dev/null)"
     case "$mode" in
         ap|"")
-            ap_found=1
-            "$UCI" set "wireless.$iface.mode=ap" 2>/dev/null || true
-            "$UCI" set "wireless.$iface.disabled=0" 2>/dev/null || true
-            "$UCI" set "wireless.$iface.ssid=DzaWrt" 2>/dev/null || true
-            "$UCI" set "wireless.$iface.network=lan" 2>/dev/null || true
+            if [ -z "$ap_kept" ] && [ "$dev" = "$first_radio" ]; then
+                ap_kept="$iface"
+                "$UCI" set "wireless.$iface.mode=ap" 2>/dev/null || true
+                "$UCI" set "wireless.$iface.disabled=0" 2>/dev/null || true
+                "$UCI" set "wireless.$iface.ssid=DzaWrt" 2>/dev/null || true
+                "$UCI" set "wireless.$iface.network=lan" 2>/dev/null || true
+            else
+                "$UCI" -q delete "wireless.$iface" 2>/dev/null || true
+                log "AP ganda $iface dibersihkan"
+            fi
             changed=1
             ;;
         *)
-            # sta/mesh/dll: bukan urusan patch ini.
             ;;
     esac
 done
 
-if [ "$ap_found" = "0" ]; then
-    # Radio ada tetapi belum punya AP: buat satu di radio pertama.
-    first_radio="$(echo "$radios" | head -n 1)"
+if [ -z "$ap_kept" ]; then
     sec="default_$first_radio"
     "$UCI" set "wireless.$sec=wifi-iface" 2>/dev/null || true
     "$UCI" set "wireless.$sec.device=$first_radio" 2>/dev/null || true

@@ -11,8 +11,10 @@ import urllib.error, urllib.request
 
 UA = {'User-Agent': 'DzaWrt-Builder/1.0'}
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-WIFI_PACKAGES = ('rtl8188fu-firmware', 'wpad-mbedtls', 'iw', 'wifi-scripts')
-WWAND_DEPS = ('ucode-mod-struct', 'ucode-mod-digest', 'kmod-rmnet')
+WIFI_PACKAGES = ('kmod-rtl8xxxu', 'rtl8188fu-firmware', 'wpad-mbedtls', 'iw', 'wifi-scripts')
+WWAND_DEPS = ('ucode', 'ucode-mod-fs', 'ucode-mod-rtnl', 'ucode-mod-ubus',
+              'ucode-mod-uci', 'ucode-mod-uloop', 'ucode-mod-struct',
+              'ucode-mod-digest', 'kmod-rmnet')
 MODEMMANAGER_PACKAGES = ('modemmanager', 'luci-proto-modemmanager')
 APP_DEPS = {
     'nikki': ('ip-full', 'kmod-dummy', 'kmod-inet-diag', 'kmod-nft-socket',

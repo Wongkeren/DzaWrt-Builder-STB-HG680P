@@ -33,6 +33,10 @@ elif cmd == 'set':
     k, v = args[1].split('=', 1)
     data[k] = v
     save()
+elif cmd == 'delete':
+    pref = args[1] + '.'
+    data = {k: v for k, v in data.items() if k != args[1] and not k.startswith(pref)}
+    save()
 elif cmd == 'commit':
     pass
 '''
@@ -41,6 +45,7 @@ FAKE_WIFI = '''#!/bin/sh
 # wifi config tiruan: buat konfigurasi dari radio terdeteksi.
 if [ "$1" = "config" ] && [ -n "$FAKE_RADIO" ]; then
     "$DZAWRT_WIFI_UCI" set "wireless.$FAKE_RADIO=wifi-device"
+    "$DZAWRT_WIFI_UCI" set "wireless.$FAKE_RADIO.phy=phy0"
     "$DZAWRT_WIFI_UCI" set "wireless.$FAKE_RADIO.disabled=1"
     "$DZAWRT_WIFI_UCI" set "wireless.default_$FAKE_RADIO=wifi-iface"
     "$DZAWRT_WIFI_UCI" set "wireless.default_$FAKE_RADIO.device=$FAKE_RADIO"
@@ -52,10 +57,11 @@ exit 0
 '''
 
 
-def run_case(name, initial, radio=''):
+def run_case(name, initial, radio='', phy=True):
     with tempfile.TemporaryDirectory() as td:
         td = pathlib.Path(td)
         (td / 'tmp').mkdir()
+        (td / 'sys/class/ieee80211/phy0').mkdir(parents=True) if phy else (td / 'sys/class/ieee80211').mkdir(parents=True)
         state = td / 'state'
         state.write_text(initial)
         uci = td / 'uci'; uci.write_text(FAKE_UCI); uci.chmod(0o755)
@@ -78,6 +84,7 @@ def main():
     # 1. AP bawaan mati (kasus lama Build #8) -> aktif, SSID DzaWrt.
     data, marker, hotplug, *_ = run_case('ap-bawaan-mati', '''\
 wireless.radio0=wifi-device
+wireless.radio0.phy=phy0
 wireless.radio0.disabled=1
 wireless.default_radio0=wifi-iface
 wireless.default_radio0.device=radio0
@@ -94,6 +101,7 @@ wireless.default_radio0.disabled=1
     # 2. Radio ada, belum ada AP -> AP dibuat.
     data, marker, *_ = run_case('radio-tanpa-ap', '''\
 wireless.radio1=wifi-device
+wireless.radio1.phy=phy0
 wireless.radio1.disabled=1
 ''')
     assert data['wireless.default_radio1.ssid'] == 'DzaWrt'
@@ -103,6 +111,7 @@ wireless.radio1.disabled=1
     # 3. Interface sta (WAN WiFi) tidak diubah; AP tetap dibuat.
     data, marker, *_ = run_case('sta-tidak-diubah', '''\
 wireless.radio0=wifi-device
+wireless.radio0.phy=phy0
 wireless.radio0.disabled=0
 wireless.sta0=wifi-iface
 wireless.sta0.device=radio0
@@ -115,13 +124,45 @@ wireless.sta0.network=wan
     assert data['wireless.default_radio0.ssid'] == 'DzaWrt'
 
     # 4. Radio belum ada -> tanpa error, hotplug menunggu, belum selesai.
-    data, marker, hotplug, *_ = run_case('radio-belum-ada', '')
+    data, marker, hotplug, *_ = run_case('radio-belum-ada', '', phy=False)
     assert not marker and hotplug
 
     # 5. Konfigurasi belum ada, wifi config membuatnya -> AP aktif.
     data, marker, *_ = run_case('config-dibuat', '', radio='radio0')
     assert data['wireless.default_radio0.ssid'] == 'DzaWrt'
     assert data['wireless.default_radio0.disabled'] == '0'
+    assert marker
+
+
+    # 5b. Radio hantu Generic unknown dibersihkan, hanya radio asli AP DzaWrt.
+    data, marker, *_ = run_case('radio-hantu-dibersihkan', """\
+wireless.radio0=wifi-device
+wireless.radio0.disabled=1
+wireless.default_radio0=wifi-iface
+wireless.default_radio0.device=radio0
+wireless.default_radio0.mode=ap
+wireless.default_radio0.ssid=DzaWrt
+wireless.default_radio0.disabled=1
+wireless.radio1=wifi-device
+wireless.radio1.phy=phy0
+wireless.radio1.disabled=1
+wireless.default_radio1=wifi-iface
+wireless.default_radio1.device=radio1
+wireless.default_radio1.mode=ap
+wireless.default_radio1.ssid=DzaWrt
+wireless.default_radio1.disabled=1
+wireless.radio2=wifi-device
+wireless.radio2.disabled=1
+wireless.default_radio2=wifi-iface
+wireless.default_radio2.device=radio2
+wireless.default_radio2.mode=ap
+wireless.default_radio2.ssid=OpenWrt
+wireless.default_radio2.disabled=1
+""")
+    assert not any(k.startswith(('wireless.radio0','wireless.default_radio0','wireless.radio2','wireless.default_radio2')) for k in data)
+    assert data['wireless.radio1.disabled'] == '0'
+    assert data['wireless.default_radio1.ssid'] == 'DzaWrt'
+    assert data['wireless.default_radio1.disabled'] == '0'
     assert marker
 
     # 6. Penanda selesai: WiFi pilihan pengguna tidak dinyalakan lagi.

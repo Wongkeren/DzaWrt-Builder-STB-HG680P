@@ -74,7 +74,7 @@ for f in $files; do
   case "$f" in
     # Timeout + stdin tertutup wajib: install/postinst yang
     # menggantung tidak boleh menahan installer tanpa batas.
-    *.apk) timeout 300 apk add --allow-untrusted "$f" </dev/null ;;
+    *.apk) timeout 300 apk add --allow-untrusted --force-non-repository "$f" </dev/null ;;
     *.ipk) timeout 300 opkg install "$f" </dev/null ;;
   esac
   st=$?
@@ -151,7 +151,7 @@ start() {
       exit 1
     fi
     [ -f /root/dzawrt-packages/.installed ] && exit 0
-    timeout "${DZAWRT_INSTALL_TIMEOUT:-900}" /usr/libexec/dzawrt-firstboot-packages </dev/null 9>&-
+    sleep "${DZAWRT_INSTALL_DELAY:-20}"; nice -n 10 timeout "${DZAWRT_INSTALL_TIMEOUT:-900}" /usr/libexec/dzawrt-firstboot-packages </dev/null 9>&-
     rc=$?
     if [ "$rc" = 0 ]; then
       mkdir -p /root/dzawrt-packages
