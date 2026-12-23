@@ -4,8 +4,10 @@
 Packaging mengganti lib/modules di rootfs dengan modul kernel
 terpilih, jadi driver RTL8189ES/FS hasil compile
 (scripts/build-8189.py) ditanam sesudah packaging, langsung ke
-partisi rootfs ext4 di dalam image .img.gz, memakai debugfs
-(e2fsprogs) tanpa mount dan tanpa sudo. Yang ditanam:
+partisi rootfs di dalam image .img.gz. Partisi ext4 ditulis
+memakai debugfs (e2fsprogs) tanpa mount; partisi btrfs (hasil
+packaging ophub terkini, mkfs.btrfs) ditulis lewat loop mount
+(sudo bila bukan root, tersedia di runner). Yang ditanam:
 
 - lib/modules/<utsrelease>/kernel/drivers/net/wireless/realtek/8189/
   8189es.ko dan 8189fs.ko
@@ -20,8 +22,8 @@ dengan manifest hasil compile, dan modules.dep/alias wajib
 menyebut keduanya. Gagal di sini menggagalkan build dengan pesan
 jelas, bukan menerbitkan image tanpa driver RTL8189ES/FS.
 """
-import argparse, gzip, json, pathlib, re, shutil, struct, subprocess
-import sys, tempfile
+import argparse, gzip, json, os, pathlib, re, shutil, struct
+import subprocess, sys, tempfile
 
 SUBDIR = 'kernel/drivers/net/wireless/realtek/8189'
 DEP = 'kernel/net/wireless/cfg80211.ko kernel/net/rfkill/rfkill.ko'
@@ -113,6 +115,90 @@ def perbarui_teks(partisi_file, jalur, baris_baru, kerja):
     tanam_satu(partisi_file, lokal, jalur)
 
 
+def deteksi_fs(partisi_file):
+    """'ext' untuk ext2/3/4, 'btrfs' untuk btrfs, selain itu ''."""
+    with open(partisi_file, 'rb') as f:
+        f.seek(1080)
+        if f.read(2) == b'\x53\xef':
+            return 'ext'
+        f.seek(65600)
+        if f.read(8) == b'_BHRfS_M':
+            return 'btrfs'
+    return ''
+
+
+def _sudo():
+    return [] if os.geteuid() == 0 else ['sudo', '-n']
+
+
+def tanam_btrfs(partisi_file, folder, manifest, uts, kerja):
+    """Tanam driver ke partisi btrfs lewat loop mount.
+
+    Mengembalikan True bila partisi ini rootfs yang dicari
+    (lib/modules/<uts> ada) dan penanaman + gerbang lulus,
+    False bila bukan rootfs itu. Gagal tanam = gagal jelas.
+    """
+    mnt = kerja / 'mnt-rootfs'
+    mnt.mkdir(exist_ok=True)
+    proc = subprocess.run(
+        _sudo() + ['mount', '-o', 'loop', '-t', 'btrfs',
+                   str(partisi_file), str(mnt)],
+        capture_output=True, text=True)
+    if proc.returncode != 0:
+        gagal('gagal loop-mount partisi rootfs btrfs: '
+              f'{(proc.stdout + proc.stderr).strip()[-300:]}')
+    try:
+        dasar = mnt / 'lib/modules' / uts
+        if not dasar.is_dir():
+            return False
+        tujuan = dasar / SUBDIR
+        tujuan.mkdir(parents=True, exist_ok=True)
+        for nama in ('8189es', '8189fs'):
+            shutil.copyfile(folder / f'{nama}.ko',
+                            tujuan / f'{nama}.ko')
+            # Packaging menautkan semua .ko ke folder modul teratas.
+            tautan = dasar / f'{nama}.ko'
+            if tautan.is_symlink() or tautan.exists():
+                tautan.unlink()
+            tautan.symlink_to(f'{SUBDIR}/{nama}.ko')
+        for berkas, baris in (
+                ('modules.dep',
+                 [f'{SUBDIR}/{nama}.ko: {DEP}'
+                  for nama in ('8189es', '8189fs')]),
+                ('modules.alias',
+                 [f"alias {manifest['modul'][nama]['alias']} {nama}"
+                  for nama in ('8189es', '8189fs')])):
+            lokal = dasar / berkas
+            isi = (lokal.read_text(errors='replace')
+                   if lokal.exists() else '')
+            tambah = [b for b in baris if b not in isi]
+            if tambah:
+                if isi and not isi.endswith('\n'):
+                    isi += '\n'
+                lokal.write_text(isi + '\n'.join(tambah) + '\n')
+        # Gerbang: baca kembali dari partisi terpasang.
+        for nama in ('8189es', '8189fs'):
+            data = (tujuan / f'{nama}.ko').read_bytes()
+            m = re.search(rb'vermagic=([^\x00]+)', data)
+            vermagic = (m.group(1).decode(errors='replace').strip()
+                        if m else '')
+            if vermagic != manifest['vermagic']:
+                gagal(f'vermagic {nama}.ko di image {vermagic!r} != '
+                      f"manifest {manifest['vermagic']!r}")
+        for berkas, wajib in (
+                ('modules.dep', ('8189es.ko', '8189fs.ko')),
+                ('modules.alias', ('8189es', '8189fs'))):
+            isi = (dasar / berkas).read_text(errors='replace')
+            for kata in wajib:
+                if kata not in isi:
+                    gagal(f'{berkas} di image tidak menyebut {kata}')
+        subprocess.run(['sync'], capture_output=True)
+        return True
+    finally:
+        subprocess.run(_sudo() + ['umount', str(mnt)],
+                       capture_output=True, text=True)
+
+
 def injeksi(image_gz, folder_modul):
     folder = pathlib.Path(folder_modul)
     manifest_file = folder / 'manifest.json'
@@ -141,7 +227,15 @@ def injeksi(image_gz, folder_modul):
                         break
                     dst.write(chunk)
                     sisa -= len(chunk)
-            if uts in daftar(calon, '/lib/modules'):
+            fs = deteksi_fs(calon)
+            if fs == 'btrfs':
+                # Packaging ophub terkini: rootfs btrfs, debugfs
+                # tidak bisa membacanya; tanam lewat loop mount.
+                if tanam_btrfs(calon, folder, manifest, uts, kerja):
+                    rootfs = (offset, ukuran, calon)
+                    break
+                continue
+            if fs == 'ext' and uts in daftar(calon, '/lib/modules'):
                 rootfs = (offset, ukuran, calon)
                 break
         if rootfs is None:
@@ -149,6 +243,19 @@ def injeksi(image_gz, folder_modul):
                   'ditemukan di image; kernel image tidak sama dengan '
                   'kernel hasil compile driver')
         offset, ukuran, partisi_file = rootfs
+        if deteksi_fs(partisi_file) == 'btrfs':
+            with open(partisi_file, 'rb') as src, \
+                    open(img, 'r+b') as dst:
+                dst.seek(offset)
+                shutil.copyfileobj(src, dst, 1 << 20)
+            tmp_gz = kerja / 'image-baru.img.gz'
+            with open(img, 'rb') as src, gzip.open(tmp_gz, 'wb') as dst:
+                shutil.copyfileobj(src, dst, 1 << 20)
+            shutil.move(tmp_gz, image_gz)
+            print(f'Driver 8189es/fs tertanam di {image_gz} '
+                  f'(lib/modules/{uts}/{SUBDIR}/, partisi btrfs), '
+                  'gerbang image lulus')
+            return
         dasar = f'/lib/modules/{uts}'
         jalur = dasar
         for bagian in SUBDIR.split('/'):
