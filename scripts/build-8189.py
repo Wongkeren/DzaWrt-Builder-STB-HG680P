@@ -88,12 +88,8 @@ def asset_kernel(sumber, cabang):
     cek = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(cek)
     tag = cek.TAG[sumber]
-    url = f'https://api.github.com/repos/ophub/kernel/releases/tags/{tag}'
-    req = urllib.request.Request(url, headers={
-        **UA, 'Accept': 'application/vnd.github+json'})
     try:
-        with urllib.request.urlopen(req, timeout=60) as r:
-            data = json.load(r)
+        data = cek.baca_release(tag)
     except Exception as e:
         gagal(f'gagal membaca Release kernel {tag}: {e}')
     asset = cek.pilih_asset(data.get('assets', []), cabang)
