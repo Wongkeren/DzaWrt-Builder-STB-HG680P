@@ -114,6 +114,14 @@ def main():
     n = notes("wifi_internal=true")
     assert "- Sumber kernel: `sumber_kernel=ophub`" in n
 
+    # Run #26: API tanpa token kena rate limit IP runner bersama.
+    cek_src = (ROOT / "scripts/cek-kernel.py").read_text()
+    assert "GH_TOKEN" in cek_src and "Authorization" in cek_src
+    assert "baca_release" in cek_src
+    assert "cek.baca_release(tag)" in (
+        ROOT / "scripts/build-8189.py").read_text()
+    assert wf.count("GH_TOKEN: ${{ github.token }}") >= 2
+
     readme = (ROOT / "README.md").read_text()
     assert "sumber_kernel" in readme and "Flippy" in readme
     for cabang in cek.CABANG:
