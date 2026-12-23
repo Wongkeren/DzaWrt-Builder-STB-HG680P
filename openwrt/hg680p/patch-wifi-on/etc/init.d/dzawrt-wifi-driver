@@ -1,0 +1,5 @@
+#!/bin/sh /etc/rc.common
+# DzaWrt internal WiFi driver selection after MMC/USB enumeration.
+START=19
+USE_PROCD=0
+start() { ( /usr/lib/dzawrt/wifi-driver.sh >/dev/null 2>&1 ) & }

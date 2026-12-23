@@ -7,23 +7,25 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 PATCH_DIR = ROOT / 'openwrt/hg680p/patch-wifi-on'
 REQUIRED = (
     'etc/uci-defaults/99-zz-dzawrt-wifi-on',
+    'etc/init.d/dzawrt-wifi-driver',
     'usr/lib/dzawrt/wifi-on.sh',
+    'usr/lib/dzawrt/wifi-driver.sh',
 )
-# Autoload rtl8xxxu (RTL8188FU putih): tanpa entri modules.d ini phy/menu Wireless hilang.
-# Modul 8189es/fs (hitam, SDIO) di-compile mengikuti kernel terpilih
-# (scripts/build-8189.py), ditanam ke image sesudah packaging.
-# Urutan: 10-cfg80211, 20-usb-wifi (putih), 30-sdio-wifi (hitam).
+# Hanya stack nirkabel umum yang dimuat awal. Driver perangkat
+# (rtl8xxxu/8189es/8189fs) dipilih wifi-driver.sh dari ID SDIO/USB
+# sesudah enumerasi, supaya driver saudara yang tidak cocok tidak
+# ikut probe dan memperlambat boot varian lain.
 MODULES_D = {
     'etc/modules.d/10-cfg80211': ('rfkill', 'cfg80211', 'mac80211'),
-    'etc/modules.d/20-usb-wifi': ('rtl8xxxu',),
-    'etc/modules.d/30-sdio-wifi': ('8189es', '8189fs'),
 }
+RC_LINK = 'etc/rc.d/S19dzawrt-wifi-driver'
+RC_TARGET = '../init.d/dzawrt-wifi-driver'
 
 
 def patch_files():
     files = []
     for path in sorted(PATCH_DIR.rglob('*')):
-        if path.is_file():
+        if path.is_file() and path.name not in ('20-usb-wifi', '30-sdio-wifi'):
             files.append((path.relative_to(PATCH_DIR).as_posix(),
                           path.read_bytes()))
     names = {name for name, _ in files}
@@ -35,7 +37,8 @@ def patch_files():
 
 def inject(rootfs_path, files):
     rootfs_path = pathlib.Path(rootfs_path)
-    replaced = {name for name, _ in files}
+    replaced = {name for name, _ in files} | {RC_LINK,
+        'etc/modules.d/20-usb-wifi', 'etc/modules.d/30-sdio-wifi'}
     tmp = rootfs_path.with_suffix('.wifi.tmp.gz')
     with tarfile.open(rootfs_path, 'r:gz') as src, \
             tarfile.open(tmp, 'w:gz') as dst:
@@ -49,6 +52,10 @@ def inject(rootfs_path, files):
             info.size = len(data)
             info.mode = 0o644 if name in MODULES_D else 0o755
             dst.addfile(info, io.BytesIO(data))
+        info = tarfile.TarInfo(RC_LINK)
+        info.type = tarfile.SYMTYPE
+        info.linkname = RC_TARGET
+        dst.addfile(info)
     tmp.replace(rootfs_path)
 
 
@@ -63,7 +70,7 @@ def gate(rootfs_path):
             if not member.mode & 0o111:
                 sys.exit(f'Gerbang wifi-on gagal: {name} tidak executable')
             data = tar.extractfile(member).read()
-            if b'DzaWrt' not in data:
+            if 'wifi-on' in name and b'DzaWrt' not in data:
                 sys.exit(f'Gerbang wifi-on gagal: {name} tanpa SSID DzaWrt')
             check = subprocess.run(['sh', '-n'], input=data,
                                    capture_output=True)
@@ -78,7 +85,13 @@ def gate(rootfs_path):
             if lines != list(modules):
                 sys.exit(f'Gerbang wifi-on gagal: {name} isi {lines}, '
                          f'seharusnya {list(modules)}')
-    print('Patch wifi-on + autoload rtl8xxxu/8189es/8189fs tertanam, gerbang lulus')
+    link = members.get(RC_LINK)
+    if link is None or not link.issym() or link.linkname != RC_TARGET:
+        sys.exit('Gerbang wifi-on gagal: symlink rc.d driver salah')
+    for name in ('etc/modules.d/20-usb-wifi', 'etc/modules.d/30-sdio-wifi'):
+        if name in members:
+            sys.exit(f'Gerbang wifi-on gagal: autoload lama {name} masih ada')
+    print('Patch wifi-on + driver selektif RTL8188FU/RTL8189ES/FS tertanam, gerbang lulus')
 
 
 def main(argv):
