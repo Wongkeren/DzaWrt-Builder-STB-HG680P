@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""Minta rootfs targz ke ASU resmi lalu unduh hasilnya. Hanya 24.10.8/25.12.7;
+"""Susun rootfs targz armsr/armv8 dari sumber terpilih saat Run:
+otomatis (ImageBuilder resmi dulu, gagal baru ASU), imagebuilder, atau asu.
+Daftar package dan centang sama persis di semua jalur. Hanya 24.10.8/25.12.7;
 wwand khusus 25 (di 24 otomatis beralih ke ModemManager), modemdata selalu
 ikut di 25, pilihan mati tidak ditanam.
 Wajib User-Agent (tanpa itu unduhan kena 403), SHA256 diverifikasi."""
 import argparse
-import re, hashlib, json, pathlib, subprocess, sys, time
+import os, re, hashlib, json, pathlib, shutil, subprocess, sys, tempfile, time
 import urllib.error, urllib.request
 
 UA = {'User-Agent': 'DzaWrt-Builder/1.0'}
@@ -57,6 +59,10 @@ def parse_args(argv=None):
     p.add_argument('--alat-tambahan', type=bool_arg, default=True)
     p.add_argument('--manajer-modem', choices=('wwand', 'modemmanager'),
                    default='wwand')
+    p.add_argument('--sumber-rootfs',
+                   choices=('otomatis', 'imagebuilder', 'asu'),
+                   default='otomatis',
+                   help='otomatis: ImageBuilder resmi dulu, gagal baru ASU')
     p.add_argument('--dry-run', action='store_true',
                    help='cetak rencana JSON tanpa jaringan')
     return p.parse_args(argv)
@@ -93,7 +99,8 @@ def validate(a):
         spec = importlib.util.spec_from_file_location(
             'resolver', ROOT / 'scripts/resolve-openwrt-version.py')
         mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod)
-        a.version = mod.resolve(branch, minimum, 'asu', 'armsr-armv8')
+        kind = 'asu' if a.sumber_rootfs == 'asu' else 'imagebuilder'
+        a.version = mod.resolve(branch, minimum, kind, 'armsr-armv8')
     a.manajer_modem_diminta = a.manajer_modem
     a.manajer_modem_otomatis = (
         not a.version.startswith('25.') and a.manajer_modem == 'wwand')
@@ -171,6 +178,10 @@ def plan(a):
         'manajer_modem': a.manajer_modem,
         'manajer_modem_diminta': a.manajer_modem_diminta,
         'manajer_modem_otomatis': a.manajer_modem_otomatis,
+        'sumber_rootfs_diminta': a.sumber_rootfs,
+        'sumber_rootfs_rencana': ('asu' if a.sumber_rootfs == 'asu'
+                                  else 'imagebuilder'),
+        'packages_rootfs': asu_packages(a),
         'packages_asu': asu_packages(a),
         'package_tertanam': pilih_package(a),
         'tanam_aplikasi': apps_plan(a),
@@ -226,21 +237,31 @@ def run_step(label, cmd):
         sys.exit(f'{label} gagal')
 
 
-def main(argv=None):
-    a = parse_args(argv)
-    rencana = plan(a)  # validasi cabang 25 sebelum ASU
-    print(f"Versi OpenWrt persis hasil deteksi otomatis: {a.version}", file=sys.stderr)
-    if not a.dry_run:
-        # Sumber kebenaran versi persis untuk nama image/tag/Release.
-        pathlib.Path(a.out + '.version').write_text(a.version + '\n')
-    if a.dry_run:
-        print(json.dumps(rencana, indent=2))
-        return 0
-    print('Pilihan build:', json.dumps(
-        {k: rencana[k] for k in ('version', 'wifi_internal', 'aplikasi',
-                                 'tinyfilemanager', 'alat_tambahan',
-                                 'manajer_modem')}, ensure_ascii=False))
-    packages = rencana['packages_asu']
+def pasca_rootfs(a):
+    """Tanam patch/package/aplikasi terpilih, sama di semua jalur."""
+    if a.wifi_internal:
+        run_step('Tanam patch wifi-on',
+                 [sys.executable, str(ROOT / 'scripts/inject-wifi-on.py'), a.out])
+    else:
+        print('WiFi internal mati: patch wifi-on tidak ditanam')
+    if a.tinyfilemanager:
+        run_step('Tanam Tiny File Manager',
+                 [sys.executable, str(ROOT / 'scripts/inject-tinyfm.py'), a.out])
+    else:
+        print('Tiny File Manager mati: PHP dan file TinyFM tidak ditanam.')
+    run_step('Tanam package DzaWrt terpilih',
+             [sys.executable, str(ROOT / 'scripts/inject-packages.py'),
+              a.version, a.out, '--pilih', ','.join(pilih_package(a))])
+    run_step('Tanam aplikasi terpilih',
+             [sys.executable, str(ROOT / 'scripts/inject-apps.py'),
+              a.version, a.out, '--nikki', str(a.nikki).lower(),
+              '--openclash', str(a.openclash).lower(),
+              '--tomato', str(a.tomato).lower(),
+              '--adguard', str(a.adguard).lower(),
+              '--manajer-modem', a.manajer_modem_diminta])
+
+
+def rootfs_asu(a, packages):
     # Workaround ASU 25.12.x openwrt:section.
     if a.version.startswith('25.12.'):
         packages = ['-libustream-mbedtls'] + [
@@ -270,32 +291,10 @@ def main(argv=None):
             prefix = bin_dir if bin_dir.startswith('store/') else 'store/' + bin_dir
             url = rootfs.get('url') or (
                 'https://sysupgrade.openwrt.org/' + prefix + '/' + rootfs['name'])
-            print('Download rootfs', url)
+            print('Download rootfs ASU', url)
             download(url, a.out, rootfs.get('sha256'))
             pathlib.Path(a.out + '.json').write_text(json.dumps(body, indent=2))
-            if a.wifi_internal:
-                run_step('Tanam patch wifi-on',
-                         [sys.executable, str(ROOT / 'scripts/inject-wifi-on.py'),
-                          a.out])
-            else:
-                print('WiFi internal mati: patch wifi-on tidak ditanam')
-            if a.tinyfilemanager:
-                run_step('Tanam Tiny File Manager',
-                         [sys.executable, str(ROOT / 'scripts/inject-tinyfm.py'),
-                          a.out])
-            else:
-                print('Tiny File Manager mati: PHP dan file TinyFM '
-                      'tidak ditanam.')
-            run_step('Tanam package DzaWrt terpilih',
-                     [sys.executable, str(ROOT / 'scripts/inject-packages.py'),
-                      a.version, a.out, '--pilih', ','.join(pilih_package(a))])
-            run_step('Tanam aplikasi terpilih',
-                     [sys.executable, str(ROOT / 'scripts/inject-apps.py'),
-                      a.version, a.out, '--nikki', str(a.nikki).lower(),
-                      '--openclash', str(a.openclash).lower(),
-                      '--tomato', str(a.tomato).lower(), '--adguard', str(a.adguard).lower(),
-                      '--manajer-modem', a.manajer_modem_diminta])
-            return 0
+            return
         if str(body.get('detail', '')).lower() in ('failed', 'failure', 'error'):
             sys.exit('ASU gagal: ' + json.dumps(body)[:4000])
         print(i, body.get('detail'), body.get('queue_position'))
@@ -305,7 +304,108 @@ def main(argv=None):
     sys.exit(f'Timeout menunggu ASU {ASU_TIMEOUT_MENIT} menit: server '
              'ASU resmi belum selesai (antrean/build lama). Ini bukan '
              'kegagalan package; Run ulang saat ASU lebih sepi, atau '
-             'cek status di https://sysupgrade.openwrt.org/ .')
+             'pilih sumber rootfs imagebuilder/otomatis.')
+
+
+def rootfs_imagebuilder(a, packages):
+    """Susun rootfs di runner dari ImageBuilder resmi armsr/armv8."""
+    base = (f'https://downloads.openwrt.org/releases/{a.version}'
+            '/targets/armsr/armv8')
+    ib = f'openwrt-imagebuilder-{a.version}-armsr-armv8.Linux-x86_64.tar.zst'
+    req = urllib.request.Request(base + '/sha256sums', headers=UA)
+    with urllib.request.urlopen(req, timeout=120) as r:
+        sums = r.read().decode()
+    sha = next((line.split()[0] for line in sums.splitlines()
+                if line.strip().endswith('*' + ib)
+                or line.strip().endswith(' ' + ib)), None)
+    if not sha:
+        sys.exit(f'ImageBuilder {ib} tidak ada di {base}/sha256sums')
+    work = pathlib.Path(tempfile.mkdtemp(prefix='dzawrt-ib-'))
+    try:
+        tarball = work / ib
+        cache = os.environ.get('DZAWRT_IB_CACHE', '')
+        cached = pathlib.Path(cache) / ib if cache else None
+        if cached and cached.is_file() and \
+                hashlib.sha256(cached.read_bytes()).hexdigest() == sha:
+            print(f'ImageBuilder dari cache: {ib} (SHA256 resmi cocok)')
+            shutil.copyfile(cached, tarball)
+        else:
+            download(f'{base}/{ib}', str(tarball), sha)
+            if cached:
+                cached.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(tarball, cached)
+        if subprocess.run(['tar', '--no-same-owner', '--zstd', '-xf',
+                           str(tarball), '-C', str(work)]).returncode != 0:
+            sys.exit('Ekstrak ImageBuilder gagal')
+        ibdir = next((d for d in work.iterdir()
+                      if d.is_dir() and 'imagebuilder' in d.name), None)
+        if not ibdir:
+            sys.exit('Folder ImageBuilder tidak ditemukan')
+        overlay = work / 'files'
+        defaults = overlay / 'etc/uci-defaults/98-dzawrt-defaults'
+        defaults.parent.mkdir(parents=True)
+        defaults.write_text(
+            (ROOT / 'openwrt/hg680p/uci-defaults.sh').read_text())
+        defaults.chmod(0o755)
+        # Daftar package sama persis jalur ASU; awalan '-' hanya melepas
+        # package bawaan profil generic yang bentrok dengan penggantinya.
+        lepas = ['-dnsmasq', '-odhcpd', '-wpad-basic',
+                 '-wpad-basic-mbedtls', '-wpad-basic-wolfssl']
+        daftar = ' '.join(lepas + packages)
+        print('PACKAGES ImageBuilder:', daftar)
+        proc = subprocess.run(
+            ['make', '-C', str(ibdir), 'image', 'PROFILE=generic',
+             f'PACKAGES={daftar}', f'FILES={overlay}'])
+        if proc.returncode != 0:
+            sys.exit('ImageBuilder gagal menyusun rootfs')
+        hasil = sorted(ibdir.glob('bin/targets/armsr/armv8/*rootfs.tar.gz'))
+        if not hasil:
+            sys.exit('Rootfs targz ImageBuilder tidak terbentuk')
+        shutil.copyfile(hasil[0], a.out)
+        print(f'Rootfs ImageBuilder: {hasil[0].name} -> {a.out}')
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def bangun_rootfs(a, packages, ib_fn=None, asu_fn=None):
+    """Jalankan jalur terpilih; kembalikan sumber yang benar-benar dipakai."""
+    ib_fn = ib_fn or rootfs_imagebuilder
+    asu_fn = asu_fn or rootfs_asu
+    if a.sumber_rootfs == 'asu':
+        asu_fn(a, packages)
+        return 'asu'
+    if a.sumber_rootfs == 'imagebuilder':
+        ib_fn(a, packages)
+        return 'imagebuilder'
+    try:
+        ib_fn(a, packages)
+        return 'imagebuilder'
+    except SystemExit as e:
+        print(f'ImageBuilder gagal ({e}); otomatis pindah ke ASU resmi.',
+              file=sys.stderr)
+        asu_fn(a, packages)
+        return 'asu'
+
+
+def main(argv=None):
+    a = parse_args(argv)
+    rencana = plan(a)
+    print(f"Versi OpenWrt persis hasil deteksi otomatis: {a.version}",
+          file=sys.stderr)
+    if a.dry_run:
+        print(json.dumps(rencana, indent=2))
+        return 0
+    pathlib.Path(a.out + '.version').write_text(a.version + '\n')
+    print('Pilihan build:', json.dumps(
+        {k: rencana[k] for k in ('version', 'wifi_internal', 'aplikasi',
+                                 'tinyfilemanager', 'alat_tambahan',
+                                 'manajer_modem', 'sumber_rootfs_diminta')},
+        ensure_ascii=False))
+    dipakai = bangun_rootfs(a, rencana['packages_rootfs'])
+    pathlib.Path(a.out + '.sumber').write_text(dipakai + '\n')
+    print(f'Sumber rootfs yang dipakai: {dipakai}')
+    pasca_rootfs(a)
+    return 0
 
 
 if __name__ == '__main__':

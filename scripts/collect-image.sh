@@ -19,6 +19,7 @@ wifi_internal=true; nikki=false; openclash=false; tomato=false
 adguard=false; panel_dzawrt=true; jarviswrt=false
 manajer_modem=wwand; sumber_kernel=ophub; optimasi_starlink=false
 tinyfilemanager=true; alat_tambahan=true
+sumber_rootfs=imagebuilder; sumber_rootfs_diminta=otomatis
 for kv in $pilihan; do
   case "$kv" in
     wifi_internal=*) wifi_internal="${kv#*=}" ;;
@@ -33,6 +34,8 @@ for kv in $pilihan; do
     optimasi_starlink=*) optimasi_starlink="${kv#*=}" ;;
     tinyfilemanager=*) tinyfilemanager="${kv#*=}" ;;
     alat_tambahan=*) alat_tambahan="${kv#*=}" ;;
+    sumber_rootfs=*) sumber_rootfs="${kv#*=}" ;;
+    sumber_rootfs_diminta=*) sumber_rootfs_diminta="${kv#*=}" ;;
   esac
 done
 centang() { [ "$1" = "true" ] && echo "x" || echo " "; }
@@ -150,6 +153,15 @@ tambah_update() {
 tambah_update \
   "Updated the HG680P firmware base to OpenWrt $version with the $kernel_nama $kernel kernel ($kernel_versi) and a $partition_mib MiB rootfs partition." \
   "Memperbarui basis firmware HG680P ke OpenWrt $version dengan kernel $kernel_nama $kernel ($kernel_versi) dan partisi rootfs $partition_mib MiB."
+if [ "$sumber_rootfs" = "asu" ]; then
+  tambah_update \
+    "Built the rootfs with the official OpenWrt ASU service (selected source: $sumber_rootfs_diminta)." \
+    "Membangun rootfs dengan layanan ASU resmi OpenWrt (sumber terpilih: $sumber_rootfs_diminta)."
+else
+  tambah_update \
+    "Built the rootfs on the builder runner with the official OpenWrt ImageBuilder, avoiding the ASU queue (selected source: $sumber_rootfs_diminta)." \
+    "Membangun rootfs di runner builder dengan ImageBuilder resmi OpenWrt, tanpa antre ASU (sumber terpilih: $sumber_rootfs_diminta)."
+fi
 tambah_update \
   "Improved first-boot reliability by installing selected packages in the background after networking and LuCI start, so package setup no longer blocks the boot sequence." \
   "Memperbaiki keandalan boot pertama dengan memasang package terpilih di latar belakang sesudah jaringan dan LuCI berjalan, sehingga pemasangan package tidak lagi menahan proses boot."
@@ -231,6 +243,7 @@ fi
   echo "- [$(centang "$optimasi_starlink")] Optimasi Starlink (\`optimasi_starlink=$optimasi_starlink\`)"
   echo "- [$(centang "$tinyfilemanager")] Tiny File Manager (\`tinyfilemanager=$tinyfilemanager\`)"
   echo "- [$(centang "$alat_tambahan")] Alat tambahan (\`alat_tambahan=$alat_tambahan\`)"
+  echo "- Sumber rootfs: \`sumber_rootfs_diminta=$sumber_rootfs_diminta\`; dipakai: \`$sumber_rootfs\`"
   echo "- Sumber kernel: \`sumber_kernel=$sumber_kernel\`"
   echo "- Cabang kernel: \`kernel=$kernel\`"
   echo "- Partisi rootfs: \`partition_mib=$partition_mib\`"
