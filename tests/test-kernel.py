@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Uji sandbox pilihan kernel ophub/Flippy, tanpa jaringan.
-Memeriksa pilih_asset, input workflow, dan notes release sumber kernel."""
+Memeriksa pilih_asset, input workflow, dan format catatan Release."""
 import gzip, importlib.util, os, pathlib, subprocess, tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -67,54 +67,52 @@ def main():
         pemicu = dok.get(True) or dok.get("on")
         assert "workflow_dispatch" in pemicu, salinan
 
+    # Catatan Release: judul perangkat+versi+kernel, What's new,
+    # Pembaruan, pilihan centang persis, SHA256SUMS; tanpa link
+    # download, tanpa bagian kelemahan/belum teruji, tanpa baris dobel.
+    import re as _re
+    _terlarang = _re.compile(
+        r"kelemahan|weakness|kelebihan|belum teruji|belum terbukti|"
+        r"untested|peringatan|warning|https?://", _re.I)
+
+    def cek_format(n, judul):
+        assert n.splitlines()[0] == judul, n.splitlines()[0]
+        urutan = [n.index(h) for h in (
+            "## What's new", "## Pembaruan",
+            "## Pilihan centang", "## SHA256SUMS")]
+        assert urutan == sorted(urutan)
+        assert not _terlarang.search(n), _terlarang.search(n).group(0)
+        isi = [x for x in n.splitlines() if x.strip()]
+        assert len(isi) == len(set(isi))
+
     n = notes("sumber_kernel=flippy wifi_internal=true")
-    assert "kernel flippy 6.12.y" in n
-    assert "kernel_flippy" in n and "SHA256" in n
-    assert "Flippy 6.12.123 terbukti boot" in n
-    assert "Tiny File Manager tertanam" in n and "rtl8xxxu" in n
-    assert "8189es" in n and "30-sdio-wifi" in n
-    assert n.startswith("Download: https://github.com/")
-    assert "releases/tag/hg680p-openwrt-25.12.7-flippy-6.12" in n.splitlines()[0]
-    assert "Versi OpenWrt persis hasil deteksi otomatis saat Run: 25.12.7" in n
-    assert "microSD" in n
-    # Uraian Flippy: karakter, beda dengan ophub, versi persis,
-    # status boot terbukti 2026-12-21, rencana kernel berbeda.
-    assert "## Kernel build ini: Flippy cabang 6.12.y" in n
-    assert "Karakter Flippy:" in n and "Beda dengan ophub:" in n
-    assert "Versi kernel persis pada image: 6.12.123" in n
-    assert "Status boot: TERBUKTI boot di HG680P asli" in n
-    assert "Rencana kernel berbeda:" in n
+    cek_format(n, "# DzaWrt HG680P \u2014 OpenWrt 25.12.7 "
+                  "\u2014 Flippy kernel 6.12.123")
+    assert "- Sumber kernel: `sumber_kernel=flippy`" in n
+    assert "- Cabang kernel: `kernel=6.12.y`" in n
+    assert "- [x] WiFi internal (`wifi_internal=true`)" in n
+    assert "RTL8188FU and RTL8189ES/FS" in n
 
     n = notes("sumber_kernel=ophub wifi_internal=true")
-    assert "kernel ophub 6.12.y" in n and "kernel_stable" in n
-    # Build ophub 6.12.y sendiri terbukti; frasa belum-terbukti hanya
-    # boleh muncul untuk Flippy pada uraian perbandingan.
-    assert "Kernel ophub cabang 6.12.y belum terbukti" not in n
-    assert "Status boot: BELUM TERBUKTI" not in n
-    # Uraian ophub sama lengkapnya: karakter, beda dengan Flippy,
-    # versi persis, status boot terbukti, rencana kernel berbeda.
-    assert "## Kernel build ini: ophub cabang 6.12.y" in n
-    assert "Karakter ophub:" in n and "Beda dengan Flippy:" in n
-    assert "Versi kernel persis pada image: 6.12.123" in n
-    assert "Status boot: TERBUKTI boot di HG680P asli" in n
-    assert "Rencana kernel berbeda:" in n
+    cek_format(n, "# DzaWrt HG680P \u2014 OpenWrt 25.12.7 "
+                  "\u2014 ophub kernel 6.12.123")
+    assert "- Sumber kernel: `sumber_kernel=ophub`" in n
 
-    # Cabang baru 6.18 ophub: notes jujur belum terbukti boot, microSD dulu.
+    # Cabang lain tetap format yang sama, judul menyebut cabangnya.
     n = notes("sumber_kernel=ophub wifi_internal=true", kernel="6.18.y")
-    assert "kernel ophub 6.18.y" in n
-    assert "belum terbukti boot di HG680P asli" in n and "microSD" in n
-    assert "## Kernel build ini: ophub cabang 6.18.y" in n
-    assert "cabang paling baru" in n
-    assert "Status boot: BELUM TERBUKTI" in n
+    cek_format(n, "# DzaWrt HG680P \u2014 OpenWrt 25.12.7 "
+                  "\u2014 ophub kernel 6.12.123")
+    assert "ophub 6.18.y kernel" in n
+    assert "- Cabang kernel: `kernel=6.18.y`" in n
 
-    # Cabang lama Flippy: karakter legacy ikut terurai.
     n = notes("sumber_kernel=flippy wifi_internal=true", kernel="5.4.y")
-    assert "## Kernel build ini: Flippy cabang 5.4.y" in n
-    assert "legacy" in n and "Status boot: BELUM TERBUKTI" in n
+    cek_format(n, "# DzaWrt HG680P \u2014 OpenWrt 25.12.7 "
+                  "\u2014 Flippy kernel 6.12.123")
+    assert "- Cabang kernel: `kernel=5.4.y`" in n
 
-    # Tanpa pilihan sumber_kernel: bawaan ophub, perilaku lama utuh.
+    # Tanpa pilihan sumber_kernel: bawaan ophub.
     n = notes("wifi_internal=true")
-    assert "sumber kernel: ophub" in n
+    assert "- Sumber kernel: `sumber_kernel=ophub`" in n
 
     readme = (ROOT / "README.md").read_text()
     assert "sumber_kernel" in readme and "Flippy" in readme
