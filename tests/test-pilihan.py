@@ -414,8 +414,9 @@ def main():
     print('PASS simulasi-patch-25.12.8')
     print('PASS workflow-input')
 
-    # 9. Notes release memuat pilihan terpilih + isi + langkah +
-    #    kelemahan + login root/root wajib ganti.
+    # 9. Catatan Release: judul, What's new, Pembaruan, pilihan
+    #    centang persis, SHA256SUMS; tanpa link download, tanpa
+    #    bagian kelemahan/belum teruji, tanpa baris dobel.
     with tempfile.TemporaryDirectory() as td:
         td = pathlib.Path(td)
         (td / 'openwrt/out').mkdir(parents=True)
@@ -434,21 +435,31 @@ def main():
             env={**os.environ, 'DZA_SKIP_VERIFY_BOOT': '1'})
         assert proc.returncode == 0, proc.stderr
         notes = (td / 'dist/notes.md').read_text()
-        for text in ('OpenWrt 25.12.7', 'kernel ophub 6.12.y',
-                     'partisi rootfs 2048 MiB', pilihan,
-                     'WiFi internal: tidak', 'Nikki', 'Tomato',
-                     'JarvisWrt', 'Optimasi-Starlink',
-                     'Optimasi Starlink=ya', 'ModemManager',
-                     'Tiny File Manager tidak dipilih',
-                     'modemdata: ya', '## Update / isi',
-                     '## Syarat dan langkah pasang (langkah demi langkah)',
-                     '## Kelemahan / belum teruji',
-                     'user `root` password `root`',
-                     'wajib langsung ganti password root',
-                     '## SHA256'):
+        assert notes.splitlines()[0] == (
+            '# DzaWrt HG680P \u2014 OpenWrt 25.12.7 '
+            '\u2014 ophub kernel 6.12')
+        for text in ("## What's new", '## Pembaruan',
+                     '## Pilihan centang', '## SHA256SUMS',
+                     '- [ ] WiFi internal (`wifi_internal=false`)',
+                     '- [x] Nikki (`nikki=true`)',
+                     '- [ ] OpenClash (`openclash=false`)',
+                     '- [x] Tomato Tunnel (`tomato=true`)',
+                     '- [ ] Panel DzaWrt (`panel_dzawrt=false`)',
+                     '- [x] JarvisWrt (`jarviswrt=true`)',
+                     '- [x] Optimasi Starlink '
+                     '(`optimasi_starlink=true`)',
+                     '- [ ] Tiny File Manager '
+                     '(`tinyfilemanager=false`)',
+                     '- Partisi rootfs: `partition_mib=2048`',
+                     '- Manajer modem: `manajer_modem=modemmanager`'):
             assert text in notes, text
-        assert 'OpenClash 0.48.002 tertanam' not in notes
-        assert 'panel DzaWrt=ya' not in notes
+        import re as _re
+        assert not _re.search(
+            r'kelemahan|weakness|kelebihan|belum teruji|'
+            r'belum terbukti|untested|peringatan|warning|https?://',
+            notes, _re.I)
+        isi = [x for x in notes.splitlines() if x.strip()]
+        assert len(isi) == len(set(isi))
     print('PASS notes-pilihan')
 
     # 10. Teks publik tanpa kata terlarang, dan seluruh repo

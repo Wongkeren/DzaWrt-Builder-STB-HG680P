@@ -1,0 +1,112 @@
+#!/usr/bin/env python3
+"""Uji format catatan Release HG680P, tanpa jaringan.
+
+Format wajib: judul perangkat + versi OpenWrt + kernel, What's new
+(Inggris), Pembaruan (Indonesia, isi sama), pilihan centang persis,
+SHA256SUMS. Tanpa bagian kelemahan/kelebihan/belum teruji, tanpa
+link download di badan catatan, tanpa baris berulang.
+"""
+import gzip, os, pathlib, re, subprocess, tempfile
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+FORBIDDEN = re.compile(
+    r"kelemahan|weakness|kelebihan|belum teruji|belum terbukti|"
+    r"untested|peringatan|warning|download\s*:|https?://|"
+    r"github\.com/\S+/releases", re.I)
+
+
+def notes(version, kernel, partition, pilihan):
+    with tempfile.TemporaryDirectory() as td:
+        td = pathlib.Path(td)
+        img = td / "openwrt_amlogic_s905x_k6.12.123.img.gz"
+        with gzip.open(img, "wb") as f:
+            f.write(b"DzaWrt")
+        env = {**os.environ, "PACKAGED_OUTPUTPATH": str(td),
+               "DZA_SKIP_VERIFY_BOOT": "1", "DZA_SKIP_8189": "1"}
+        proc = subprocess.run(
+            ["bash", str(ROOT / "scripts/collect-image.sh"),
+             version, kernel, partition, pilihan],
+            capture_output=True, text=True, cwd=td, env=env)
+        assert proc.returncode == 0, proc.stderr
+        text = (td / "dist/notes.md").read_text()
+        sums = (td / "dist/SHA256SUMS.txt").read_text().strip()
+        return text, sums
+
+
+def check(text, sums, title):
+    lines = text.splitlines()
+    assert lines[0] == title, lines[0]
+    order = [text.index(h) for h in
+             ("## What's new", "## Pembaruan",
+              "## Pilihan centang", "## SHA256SUMS")]
+    assert order == sorted(order), order
+    assert not FORBIDDEN.search(text), FORBIDDEN.search(text).group(0)
+    nonempty = [line for line in lines if line.strip()]
+    assert len(nonempty) == len(set(nonempty)), [
+        line for line in nonempty if nonempty.count(line) > 1]
+    # What's new dan Pembaruan memuat jumlah update yang sama.
+    en = text.split("## What's new")[1].split("## Pembaruan")[0]
+    idn = text.split("## Pembaruan")[1].split("## Pilihan centang")[0]
+    assert en.count("\n- ") == idn.count("\n- ") >= 5
+    assert "first-boot" in en and "boot pertama" in idn
+    # SHA256SUMS di badan catatan sama persis dengan file checksum.
+    assert f"    {sums}" in text
+
+
+def main():
+    # Bawaan ophub.
+    text, sums = notes(
+        "25.12.7", "6.12.y", "1536",
+        "sumber_kernel=ophub wifi_internal=true nikki=false "
+        "openclash=false tomato=false adguard=false panel_dzawrt=true "
+        "jarviswrt=false optimasi_starlink=false tinyfilemanager=true "
+        "alat_tambahan=true manajer_modem=wwand")
+    check(text, sums,
+          "# DzaWrt HG680P \u2014 OpenWrt 25.12.7 \u2014 ophub kernel 6.12.123")
+    for line in ("- [x] WiFi internal (`wifi_internal=true`)",
+                 "- [ ] Nikki (`nikki=false`)",
+                 "- [x] Panel DzaWrt (`panel_dzawrt=true`)",
+                 "- [ ] JarvisWrt (`jarviswrt=false`)",
+                 "- Sumber kernel: `sumber_kernel=ophub`",
+                 "- Cabang kernel: `kernel=6.12.y`",
+                 "- Partisi rootfs: `partition_mib=1536`",
+                 "- Manajer modem: `manajer_modem=wwand`"):
+        assert line in text, line
+
+    # Flippy, semua aplikasi menyala.
+    text, sums = notes(
+        "25.12.7", "6.12.y", "2048",
+        "sumber_kernel=flippy wifi_internal=true nikki=true "
+        "openclash=true tomato=true adguard=true panel_dzawrt=true "
+        "jarviswrt=true optimasi_starlink=true tinyfilemanager=true "
+        "alat_tambahan=true manajer_modem=modemmanager")
+    check(text, sums,
+          "# DzaWrt HG680P \u2014 OpenWrt 25.12.7 \u2014 Flippy kernel 6.12.123")
+    assert text.count("- [x]") == 10
+    assert "- [ ]" not in text
+    assert "Nikki, OpenClash, Tomato Tunnel, AdGuard Home" in text
+
+    # Cabang 24: pilihan wwand efektif ModemManager, semua mati.
+    text, sums = notes(
+        "24.10.8", "6.12.y", "1024",
+        "sumber_kernel=ophub wifi_internal=false nikki=false "
+        "openclash=false tomato=false adguard=false panel_dzawrt=false "
+        "jarviswrt=false optimasi_starlink=false tinyfilemanager=false "
+        "alat_tambahan=false manajer_modem=wwand")
+    check(text, sums,
+          "# DzaWrt HG680P \u2014 OpenWrt 24.10.8 \u2014 ophub kernel 6.12.123")
+    assert text.count("- [ ]") == 10
+    assert "- [x]" not in text
+    assert ("- Manajer modem: `manajer_modem=wwand`; "
+            "efektif: `modemmanager`") in text
+    assert "modemdata" not in text
+
+    # Penerbit Release tidak menyisipkan link ke badan catatan.
+    publish = (ROOT / "scripts/publish-latest.sh").read_text()
+    assert "releases/tag" not in publish
+    assert '--notes-file "$NOTES"' in publish
+    print("test-release-notes: semua lulus")
+
+
+if __name__ == "__main__":
+    main()
