@@ -7,11 +7,6 @@ on:
         type: choice
         default: '25.12.7'
         options: ['25.12.7', '24.10.8']
-      sumber_rootfs:
-        description: Sumber rootfs (otomatis = ImageBuilder resmi dulu, gagal baru ASU; imagebuilder = runner sendiri tanpa antre ASU; asu = server ASU resmi)
-        type: choice
-        default: 'otomatis'
-        options: ['otomatis', 'imagebuilder', 'asu']
       partition_mib:
         description: Partisi rootfs MiB
         type: choice
@@ -86,7 +81,7 @@ jobs:
         with:
           path: .ib-cache
           key: imagebuilder-armsr-armv8-${{ inputs.version }}
-      - name: Rootfs armsr/armv8 (sumber terpilih)
+      - name: Rootfs armsr/armv8 (otomatis ImageBuilder, ASU cadangan)
         env:
           GH_TOKEN: '${{ github.token }}'
           DZAWRT_IB_CACHE: '${{ github.workspace }}/.ib-cache'
@@ -104,7 +99,6 @@ jobs:
           --tinyfilemanager '${{ inputs.tinyfilemanager }}'
           --alat-tambahan '${{ inputs.alat_tambahan }}'
           --manajer-modem '${{ inputs.manajer_modem }}'
-          --sumber-rootfs '${{ inputs.sumber_rootfs }}'
       - name: Cek kernel upstream (SHA256 tercatat)
         env:
           GH_TOKEN: ${{ github.token }}
@@ -139,7 +133,6 @@ jobs:
             panel_dzawrt=${{ inputs.panel_dzawrt }}
             jarviswrt=${{ inputs.jarviswrt }} optimasi_starlink=${{ inputs.optimasi_starlink }}
             tinyfilemanager=${{ inputs.tinyfilemanager }} alat_tambahan=${{ inputs.alat_tambahan }}
-            sumber_rootfs_diminta=${{ inputs.sumber_rootfs }}
             manajer_modem=${{ inputs.manajer_modem }}
         run: |
           V="$(cat rootfs.tar.gz.version)"

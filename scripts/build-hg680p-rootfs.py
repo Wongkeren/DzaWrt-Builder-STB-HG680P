@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Susun rootfs targz armsr/armv8 dari sumber terpilih saat Run:
-otomatis (ImageBuilder resmi dulu, gagal baru ASU), imagebuilder, atau asu.
-Daftar package dan centang sama persis di semua jalur. Hanya 24.10.8/25.12.7;
+"""Susun rootfs targz armsr/armv8 otomatis: ImageBuilder resmi dulu,
+gagal baru ASU resmi. Tidak ada pilihan sumber manual saat Run.
+Daftar package dan centang sama persis di kedua jalur. Hanya 24.10.8/25.12.7;
 wwand khusus 25 (di 24 otomatis beralih ke ModemManager), modemdata selalu
 ikut di 25, pilihan mati tidak ditanam.
 Wajib User-Agent (tanpa itu unduhan kena 403), SHA256 diverifikasi."""
@@ -59,13 +59,15 @@ def parse_args(argv=None):
     p.add_argument('--alat-tambahan', type=bool_arg, default=True)
     p.add_argument('--manajer-modem', choices=('wwand', 'modemmanager'),
                    default='wwand')
-    p.add_argument('--sumber-rootfs',
-                   choices=('otomatis', 'imagebuilder', 'asu'),
-                   default='otomatis',
-                   help='otomatis: ImageBuilder resmi dulu, gagal baru ASU')
+    # Argumen lama diterima agar workflow aktif versi sebelumnya tetap
+    # jalan, tetapi nilainya diabaikan: sumber rootfs selalu otomatis.
+    p.add_argument('--sumber-rootfs', default='otomatis',
+                   help='diabaikan; selalu otomatis ImageBuilder lalu ASU')
     p.add_argument('--dry-run', action='store_true',
                    help='cetak rencana JSON tanpa jaringan')
-    return p.parse_args(argv)
+    a = p.parse_args(argv)
+    a.sumber_rootfs = 'otomatis'
+    return a
 
 
 def validate(a):
@@ -99,7 +101,7 @@ def validate(a):
         spec = importlib.util.spec_from_file_location(
             'resolver', ROOT / 'scripts/resolve-openwrt-version.py')
         mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod)
-        kind = 'asu' if a.sumber_rootfs == 'asu' else 'imagebuilder'
+        kind = 'imagebuilder'
         a.version = mod.resolve(branch, minimum, kind, 'armsr-armv8')
     a.manajer_modem_diminta = a.manajer_modem
     a.manajer_modem_otomatis = (
@@ -178,9 +180,8 @@ def plan(a):
         'manajer_modem': a.manajer_modem,
         'manajer_modem_diminta': a.manajer_modem_diminta,
         'manajer_modem_otomatis': a.manajer_modem_otomatis,
-        'sumber_rootfs_diminta': a.sumber_rootfs,
-        'sumber_rootfs_rencana': ('asu' if a.sumber_rootfs == 'asu'
-                                  else 'imagebuilder'),
+        'sumber_rootfs_rencana': 'imagebuilder',
+        'sumber_rootfs_cadangan': 'asu',
         'packages_rootfs': asu_packages(a),
         'packages_asu': asu_packages(a),
         'package_tertanam': pilih_package(a),
@@ -304,7 +305,7 @@ def rootfs_asu(a, packages):
     sys.exit(f'Timeout menunggu ASU {ASU_TIMEOUT_MENIT} menit: server '
              'ASU resmi belum selesai (antrean/build lama). Ini bukan '
              'kegagalan package; Run ulang saat ASU lebih sepi, atau '
-             'pilih sumber rootfs imagebuilder/otomatis.')
+             'Run ulang saat ASU lebih sepi.')
 
 
 def rootfs_imagebuilder(a, packages):
@@ -368,15 +369,9 @@ def rootfs_imagebuilder(a, packages):
 
 
 def bangun_rootfs(a, packages, ib_fn=None, asu_fn=None):
-    """Jalankan jalur terpilih; kembalikan sumber yang benar-benar dipakai."""
+    """Selalu otomatis; kembalikan sumber yang benar-benar dipakai."""
     ib_fn = ib_fn or rootfs_imagebuilder
     asu_fn = asu_fn or rootfs_asu
-    if a.sumber_rootfs == 'asu':
-        asu_fn(a, packages)
-        return 'asu'
-    if a.sumber_rootfs == 'imagebuilder':
-        ib_fn(a, packages)
-        return 'imagebuilder'
     try:
         ib_fn(a, packages)
         return 'imagebuilder'
@@ -399,7 +394,8 @@ def main(argv=None):
     print('Pilihan build:', json.dumps(
         {k: rencana[k] for k in ('version', 'wifi_internal', 'aplikasi',
                                  'tinyfilemanager', 'alat_tambahan',
-                                 'manajer_modem', 'sumber_rootfs_diminta')},
+                                 'manajer_modem', 'sumber_rootfs_rencana',
+                                 'sumber_rootfs_cadangan')},
         ensure_ascii=False))
     dipakai = bangun_rootfs(a, rencana['packages_rootfs'])
     pathlib.Path(a.out + '.sumber').write_text(dipakai + '\n')
