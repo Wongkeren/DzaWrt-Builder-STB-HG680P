@@ -413,12 +413,16 @@ clean_wlan0_addr() {
     # real upstream (tethering/modem metric 20) and AP
     # clients get no internet. Remove both; AP wlan0 is a
     # bridge member and must not carry an IP.
+    # Timeout-guarded: when the vendor driver is locked (e.g.
+    # wpad's global wdev set_config raced us, hardware
+    # 2026-12-26), a plain ip route del blocks forever in D
+    # state and AP startup never reaches hostapd.
     n=0
     while [ "$n" -lt 4 ] && \
-        "$IP" route del default dev wlan0 >> "$LOG" 2>&1; do
+        timeout 3 "$IP" route del default dev wlan0 >> "$LOG" 2>&1; do
         n=$((n + 1))
     done
-    "$IP" addr flush dev wlan0 >> "$LOG" 2>&1 || true
+    timeout 3 "$IP" addr flush dev wlan0 >> "$LOG" 2>&1 || true
 }
 setup_ap_internet() {
     dev="$(default_dev)"
@@ -611,7 +615,7 @@ start_ap() {
     : > "$ROOT/etc/dzawrt-wifi-ap-dicoba" 2>/dev/null || true
     sync 2>/dev/null || true
     clean_wlan0_addr
-    "$IP" link set wlan0 up >> "$LOG" 2>&1 || log "ip link set wlan0 up failed"
+    timeout 5 "$IP" link set wlan0 up >> "$LOG" 2>&1 || log "ip link set wlan0 up failed or timed out"
     log "starting hostapd directly on wlan0 (bypassing netifd), ssid=$ap_ssid channel=$ap_channel encryption=$ap_encryption"
     "$HOSTAPD" -B -P "$HOSTAPD_PID" "$HOSTAPD_RUN" >> "$LOG" 2>&1
     if [ "$?" != 0 ]; then
@@ -629,7 +633,7 @@ start_ap() {
     fi
     pid="$(read_pid "$HOSTAPD_PID")"
     if pid_alive "$pid" && \
-       "$IW" dev wlan0 info 2>/dev/null | grep -q 'type AP'; then
+       timeout 5 "$IW" dev wlan0 info 2>/dev/null | grep -q 'type AP'; then
         : > "$ROOT/etc/dzawrt-wifi-ap-stabil" 2>/dev/null || true
         rm -f "$ROOT/etc/dzawrt-wifi-ap-dicoba" 2>/dev/null || true
         cp "$CONF" "$CONF_BAK" 2>/dev/null || true
