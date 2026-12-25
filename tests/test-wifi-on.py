@@ -494,6 +494,12 @@ exit 0
         hotplug = (ROOT / 'openwrt/hg680p/patch-wifi-on/etc/'
                    'hotplug.d/iface/99-dzawrt-wifi-ap').read_text()
         assert 'ap-internet' in hotplug and 'ifup' in hotplug
+        # Hotplug firewall memasang ulang forwarding sesudah
+        # reload fw4 (Save & Apply halaman network/firewall/DHCP,
+        # postinst package, restart fw4 manual).
+        fw_hotplug = (ROOT / 'openwrt/hg680p/patch-wifi-on/etc/'
+                      'hotplug.d/firewall/99-dzawrt-wifi').read_text()
+        assert 'reapply' in fw_hotplug
         print('PASS manager-ap-internet-sharing-usb0')
 
     # Anti hang-loop AP tanpa backup: hostapd tidak dijalankan.
@@ -946,7 +952,7 @@ exit 0
         assert proc.returncode == 0, proc.stderr
         uci_log = (td / 'uci.log').read_text()
         assert 'set network.clientku=interface' in uci_log, uci_log
-        assert "set network.clientku.proto='dhcp'" in uci_log, uci_log
+        assert "set network.clientku.proto='none'" in uci_log, uci_log
         assert "set network.clientku.device='wlan0'" in uci_log, uci_log
         # Jalur sendiri seperti AP: interface hanya data tampilan
         # auto=0, dibuat sesudah wpa+udhcpc stabil, tanpa
