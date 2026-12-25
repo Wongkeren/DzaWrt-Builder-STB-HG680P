@@ -8,6 +8,8 @@ PATCH_DIR = ROOT / 'openwrt/hg680p/patch-wifi-on'
 REQUIRED = (
     'etc/uci-defaults/99-zz-dzawrt-wifi-on',
     'etc/init.d/dzawrt-wifi-driver',
+    'etc/init.d/dzawrt-led',
+    'usr/lib/dzawrt/dzawrt-led.sh',
     'usr/lib/dzawrt/wifi-on.sh',
     'usr/lib/dzawrt/wifi-driver.sh',
     'usr/lib/dzawrt/dzawrt-hostapd.sh',
@@ -38,6 +40,8 @@ MODULES_D = {
 }
 RC_LINK = 'etc/rc.d/S99dzawrt-wifi-driver'
 RC_TARGET = '../init.d/dzawrt-wifi-driver'
+LED_LINK = 'etc/rc.d/S98dzawrt-led'
+LED_TARGET = '../init.d/dzawrt-led'
 
 
 def patch_files():
@@ -55,7 +59,7 @@ def patch_files():
 
 def inject(rootfs_path, files):
     rootfs_path = pathlib.Path(rootfs_path)
-    replaced = {name for name, _ in files} | {RC_LINK,
+    replaced = {name for name, _ in files} | {RC_LINK, LED_LINK,
         'etc/rc.d/S19dzawrt-wifi-driver',
         'etc/modules.d/20-usb-wifi', 'etc/modules.d/30-sdio-wifi'}
     tmp = rootfs_path.with_suffix('.wifi.tmp.gz')
@@ -91,10 +95,12 @@ def inject(rootfs_path, files):
             info.size = len(data)
             info.mode = 0o644 if name in MODULES_D or name in DATA_FILES else 0o755
             dst.addfile(info, io.BytesIO(data))
-        info = tarfile.TarInfo(RC_LINK)
-        info.type = tarfile.SYMTYPE
-        info.linkname = RC_TARGET
-        dst.addfile(info)
+        for link, target in ((RC_LINK, RC_TARGET),
+                             (LED_LINK, LED_TARGET)):
+            info = tarfile.TarInfo(link)
+            info.type = tarfile.SYMTYPE
+            info.linkname = target
+            dst.addfile(info)
     tmp.replace(rootfs_path)
 
 
@@ -109,7 +115,7 @@ def gate(rootfs_path):
             if name not in DATA_FILES and not member.mode & 0o111:
                 sys.exit(f'Gerbang wifi-on gagal: {name} tidak executable')
             data = tar.extractfile(member).read()
-            if name.endswith(('.sh', 'dzawrt-wifi-driver',
+            if name.endswith(('.sh', 'dzawrt-wifi-driver', 'dzawrt-led',
                               '99-zz-dzawrt-wifi-on', 'dzawrt-wifi')):
                 check = subprocess.run(['sh', '-n'], input=data,
                                        capture_output=True)
@@ -136,9 +142,11 @@ def gate(rootfs_path):
             menu = json.loads(tar.extractfile(stock).read().decode())
             if 'admin/network/wireless' in menu:
                 sys.exit('Gerbang wifi-on gagal: menu Wireless bawaan masih ada')
-    link = members.get(RC_LINK)
-    if link is None or not link.issym() or link.linkname != RC_TARGET:
-        sys.exit('Gerbang wifi-on gagal: symlink rc.d driver salah')
+    for link_name, target in ((RC_LINK, RC_TARGET),
+                              (LED_LINK, LED_TARGET)):
+        link = members.get(link_name)
+        if link is None or not link.issym() or link.linkname != target:
+            sys.exit(f'Gerbang wifi-on gagal: symlink {link_name} salah')
     for name in ('etc/modules.d/20-usb-wifi', 'etc/modules.d/30-sdio-wifi'):
         if name in members:
             sys.exit(f'Gerbang wifi-on gagal: autoload lama {name} masih ada')

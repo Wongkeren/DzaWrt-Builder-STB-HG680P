@@ -59,7 +59,19 @@ const DZ_CSS = `
   animation: dz-in .5s ease both; }
 .dz-card:nth-of-type(2) { animation-delay: .06s; } .dz-card:nth-of-type(3) { animation-delay: .12s; }
 .dz-card:nth-of-type(4) { animation-delay: .18s; } .dz-card:nth-of-type(5) { animation-delay: .24s; }
-.dz-card h3 { margin: 2px 0 10px; color: #1565c0; }
+.dz-card, .dz-card * { color: #10243e !important; }
+.dz-card h3 { margin: 2px 0 10px; color: #0d47a1 !important; font-weight: 800;
+  text-shadow: 0 1px 0 #fff; }
+.dz-card .cbi-value-title, .dz-card label, .dz-card .th, .dz-card th {
+  color: #10243e !important; font-weight: 700; }
+.dz-card .cbi-map-descr, .dz-card p { color: #263f5c !important; }
+.dz-card .table .td, .dz-card .table td { color: #10243e !important; }
+.dz-card input[type=text], .dz-card input[type=password], .dz-card select {
+  background: #ffffff !important; color: #10243e !important;
+  border: 1px solid #90a9c4 !important; }
+.dz-card .dz-btn, .dz-card .dz-btn * { color: #ffffff !important; }
+.dz-card .dz-state.on { color: #1b5e20 !important; }
+.dz-card .dz-state.off { color: #b71c1c !important; }
 .dz-card .table { border-radius: 10px; overflow: hidden; }
 .dz-card .table .tr:nth-child(even) { background: #eef5fb; }
 .dz-card .table .tr { transition: background .2s; }
@@ -146,6 +158,7 @@ return view.extend({
 			.finally(() => { toggleBtn.disabled = false; });
 		});
 
+		const statusHead = E('tr', { 'class': 'tr table-titles' });
 		const statusBody = E('tbody');
 		const clientBody = E('tbody');
 		const scanBody = E('tbody');
@@ -161,7 +174,11 @@ return view.extend({
 					? ' — ' + (s.sta.ssid || '-')
 					: ' — ' + _('belum terhubung'))
 				: 'AP';
-			statusBody.replaceChildren(E('tr', { 'class': 'tr' }, [
+			statusHead.replaceChildren.apply(statusHead,
+				[ _('Status'), _('Mode'), _('SSID'), _('Channel'),
+				  _('Client'), _('IP client mode') ]
+					.map((h) => E('th', { 'class': 'th' }, h)));
+			const cells = [
 				E('td', { 'class': 'td' }, [
 					E('span', { 'class': 'dz-dot' + (s.active ? '' : ' off') }),
 					E('span', { 'class': 'dz-state ' +
@@ -171,10 +188,13 @@ return view.extend({
 				E('td', { 'class': 'td' }, modeText),
 				E('td', { 'class': 'td' }, s.ssid || '-'),
 				E('td', { 'class': 'td' }, s.channel || '-'),
-				E('td', { 'class': 'td' }, String(s.clients || 0)),
-				E('td', { 'class': 'td' },
-					(s.sta && s.sta.ip) ? s.sta.ip : '-')
-			]));
+				E('td', { 'class': 'td' }, String(s.clients || 0))
+			];
+			cells.push(E('td', { 'class': 'td' },
+				(s.mode === 'sta' && s.sta && s.sta.ip)
+					? s.sta.ip : '-'));
+			statusBody.replaceChildren(
+				E('tr', { 'class': 'tr' }, cells));
 			const stations = s.stations || [];
 			clientBody.replaceChildren.apply(clientBody,
 				stations.length ? stations.map((st) =>
@@ -316,8 +336,7 @@ return view.extend({
 				E('p', {}, _('WiFi internal HG680P. Satu radio, satu mode aktif: AP atau client.'))
 			]),
 			card(_('Status'), [
-				table([ _('Status'), _('Mode'), _('SSID'), _('Channel'),
-					_('Client'), _('IP client mode') ], statusBody),
+				E('table', { 'class': 'table' }, [ statusHead, statusBody ]),
 				E('div', { 'class': 'cbi-page-actions' }, toggleBtn)
 			]),
 			card(_('Client terhubung ke AP'), [

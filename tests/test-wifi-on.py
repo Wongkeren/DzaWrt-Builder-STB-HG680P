@@ -531,6 +531,46 @@ exit 0
     assert 'view/status/include/60_wifi.js' in inj
     print('PASS overview-wireless-dzawrt')
 
+    # LED indikator internet: kuning kedip online, merah offline.
+    led_sh = ROOT / 'openwrt/hg680p/patch-wifi-on/usr/lib/dzawrt/dzawrt-led.sh'
+    with tempfile.TemporaryDirectory() as td:
+        td = pathlib.Path(td)
+        for name in ('red:power', 'yellow:net', 'green:lan'):
+            d = td / 'sys/class/leds' / name; d.mkdir(parents=True)
+            for f in ('trigger', 'brightness', 'delay_on', 'delay_off'):
+                (d / f).write_text('')
+            (d / 'max_brightness').write_text('255')
+        ok = td / 'ping-ok'; ok.write_text('#!/bin/sh\nexit 0\n')
+        bad = td / 'ping-bad'; bad.write_text('#!/bin/sh\nexit 1\n')
+        ok.chmod(0o755); bad.chmod(0o755)
+        env = dict(os.environ, DZAWRT_LED_ROOT=str(td))
+        r = subprocess.run(['sh', str(led_sh), 'once'],
+            env=dict(env, DZAWRT_LED_PING=str(ok)),
+            capture_output=True, text=True)
+        assert r.stdout.strip() == 'online', r.stdout + r.stderr
+        y = td / 'sys/class/leds/yellow:net'
+        assert (y / 'trigger').read_text().strip() == 'timer'
+        assert (y / 'brightness').read_text().strip() == '255'
+        assert (td / 'sys/class/leds/red:power/brightness').read_text().strip() == '0'
+        r = subprocess.run(['sh', str(led_sh), 'once'],
+            env=dict(env, DZAWRT_LED_PING=str(bad)),
+            capture_output=True, text=True)
+        assert r.stdout.strip() == 'offline', r.stdout + r.stderr
+        assert (td / 'sys/class/leds/red:power/trigger').read_text().strip() == 'timer'
+        assert (y / 'brightness').read_text().strip() == '0'
+        # Tanpa LED: aman, tidak error.
+        kosong = td / 'kosong'; kosong.mkdir()
+        r = subprocess.run(['sh', str(led_sh), 'once'],
+            env=dict(env, DZAWRT_LED_ROOT=str(kosong),
+                     DZAWRT_LED_PING=str(ok)),
+            capture_output=True, text=True)
+        assert r.returncode == 0, r.stderr
+    print('PASS led-indikator-internet')
+    # Kontras eksplisit + kolom IP client hanya mode sta.
+    assert '.dz-card, .dz-card * { color: #10243e !important; }' in js
+    assert 'background: #ffffff !important' in js
+    assert "'IP client mode'" in js
+
     # rpcd set_enabled: config persisten + manager dipanggil;
     # status saat disabled tidak pernah active.
     with tempfile.TemporaryDirectory() as td:
