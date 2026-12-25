@@ -210,9 +210,8 @@ remove_sta_interface() {
 # and dnsmasq never learned the upstream DNS. Fixes below run
 # only after station+DHCP prove stable: nftables masquerade out
 # wlan0, LAN->wlan0 forwarding (wan zone only lists usb0/eth1,
-# so fw4 drops LAN->wlan0; our forward chain at priority -10
-# accepts it before fw4, no firewall/network reload), Google
-# DNS into dnsmasq resolvfile, and on subnet
+# so fw4 rejects LAN->wlan0), Google DNS into dnsmasq
+# resolvfile, and on subnet
 # conflict only warns in LuCI (user changes LAN subnet manually).
 addr_of() { # $1=dev -> "ip/prefix" or empty
     "$IP" -4 addr show dev "$1" 2>/dev/null | \
@@ -244,15 +243,32 @@ table ip dzawrt_wifi {
         type nat hook postrouting priority 100; policy accept;
         oifname "wlan0" masquerade
     }
-    chain forward {
-        type filter hook forward priority -10; policy accept;
-        iifname "br-lan" oifname "wlan0" accept
-        iifname "wlan0" oifname "br-lan" ct state established,related accept
-    }
 }
 EOF
     then
-        log "NAT masquerade + LAN forwarding out wlan0 via nftables (fw4)"
+        # Forwarding rules must live INSIDE fw4's own forward
+        # chain, ahead of its reject. An accept in our own
+        # base chain (even priority -10, before fw4) does not
+        # stop traversal: nftables walks every base chain at
+        # the hook and only drop/reject is final, so fw4 still
+        # rejected LAN->wlan0 (hardware 2026-12-25: PC ping
+        # 8.8.8.8 got "Destination port unreachable" from
+        # 192.168.1.1). Insert at the head of inet fw4 forward,
+        # tagged with a comment so cleanup can find the
+        # handles. No firewall/network reload, netifd never
+        # touches wlan0. A manual firewall reload wipes these;
+        # they are re-inserted on the next client start.
+        if "$NFT" list chain inet fw4 forward 2>/dev/null | grep -q 'dzawrt-wifi'; then
+            log "LAN forwarding rules already in fw4 forward chain"
+        elif "$NFT" -f - >> "$LOG" 2>&1 <<'EOF'
+insert rule inet fw4 forward iifname "br-lan" oifname "wlan0" accept comment "dzawrt-wifi"
+insert rule inet fw4 forward iifname "wlan0" oifname "br-lan" ct state established,related accept comment "dzawrt-wifi"
+EOF
+        then
+            log "NAT masquerade out wlan0 + LAN forwarding inserted into fw4 forward chain"
+        else
+            log "WARNING could not insert LAN forwarding into fw4 forward chain"
+        fi
     else
         "$IPTABLES" -t nat -C POSTROUTING -o wlan0 -j MASQUERADE 2>/dev/null || \
             "$IPTABLES" -t nat -A POSTROUTING -o wlan0 -j MASQUERADE >> "$LOG" 2>&1 || true
@@ -264,6 +280,12 @@ EOF
     fi
 }
 nat_cleanup() {
+    # Remove our tagged rules from fw4's forward chain by
+    # handle (inserted in nat_setup).
+    for h in $("$NFT" -a list chain inet fw4 forward 2>/dev/null | \
+        sed -n 's/.*dzawrt-wifi.*handle \([0-9][0-9]*\).*/\1/p'); do
+        "$NFT" delete rule inet fw4 forward handle "$h" >> "$LOG" 2>&1 || true
+    done
     "$NFT" delete table ip dzawrt_wifi >> "$LOG" 2>&1 || true
     "$IPTABLES" -t nat -D POSTROUTING -o wlan0 -j MASQUERADE >> "$LOG" 2>&1 || true
     "$IPTABLES" -D FORWARD -i br-lan -o wlan0 -j ACCEPT >> "$LOG" 2>&1 || true
