@@ -15,7 +15,9 @@
 # when there is none), station falls back to AP mode so the user
 # can always reach LuCI over the DzaWrt SSID again.
 #
-# Usage: dzawrt-wifi.sh [start|apply|ap|sta|stop]
+# Usage: dzawrt-wifi.sh [start|apply|ap|sta|enable|disable|stop]
+# enabled=0 in the config keeps WiFi off across reboots until the
+# user enables it again from LuCI (manual Enable/Disable).
 ROOT="${DZAWRT_WIFI_ROOT:-}"
 HOSTAPD="${DZAWRT_HOSTAPD_BIN:-/usr/sbin/hostapd}"
 WPA="${DZAWRT_WPA_BIN:-/usr/sbin/wpa_supplicant}"
@@ -41,15 +43,16 @@ log() {
 }
 
 # Defaults = proven K6 AP. Config file overrides.
-mode=ap; ap_ssid=DzaWrt; ap_channel=6; ap_encryption=none; ap_key=
+enabled=1; mode=ap; ap_ssid=DzaWrt; ap_channel=6; ap_encryption=none; ap_key=
 sta_ssid=; sta_encryption=none; sta_key=
 load_conf() {
-    mode=ap; ap_ssid=DzaWrt; ap_channel=6; ap_encryption=none; ap_key=
+    enabled=1; mode=ap; ap_ssid=DzaWrt; ap_channel=6; ap_encryption=none; ap_key=
     sta_ssid=; sta_encryption=none; sta_key=
     [ -f "$CONF" ] && . "$CONF"
     case "$ap_channel" in ''|*[!0-9]*) ap_channel=6 ;; esac
     [ "$ap_channel" -ge 1 ] && [ "$ap_channel" -le 13 ] || ap_channel=6
     [ -n "$ap_ssid" ] || ap_ssid=DzaWrt
+    case "$enabled" in 0) ;; *) enabled=1 ;; esac
 }
 
 save_conf() {
@@ -57,6 +60,7 @@ save_conf() {
     esc() { printf '%s' "$1" | sed "s/'/'\\\\''/g"; }
     {
         echo "# DzaWrt WiFi config. Managed from LuCI Network > WiFi DzaWrt."
+        echo "enabled='$(esc "$enabled")'"
         echo "mode='$(esc "$mode")'"
         echo "ap_ssid='$(esc "$ap_ssid")'"
         echo "ap_channel='$(esc "$ap_channel")'"
@@ -85,6 +89,38 @@ stop_all() {
         fi
         rm -f "$pf" 2>/dev/null || true
     done
+}
+
+radio_down() {
+    "$IP" link set wlan0 down >> "$LOG" 2>&1 || \
+        log "ip link set wlan0 down failed"
+}
+
+# Manual Disable from LuCI: stop hostapd/wpa_supplicant, radio
+# down, persist enabled=0 so WiFi stays off after reboot. Mode
+# and settings are kept for the next Enable.
+disable_wifi() {
+    enabled=0; save_conf
+    stop_all
+    radio_down
+    log "WiFi disabled manually (mode=$mode kept, stays off after reboot)"
+}
+
+# Manual Enable from LuCI: an explicit user retry, so clear the
+# anti hang-loop tried markers, then start the saved mode with
+# the usual marker+sync protection inside start_ap/start_sta.
+enable_wifi() {
+    enabled=1; save_conf
+    rm -f "$ROOT/etc/dzawrt-wifi-ap-dicoba" \
+          "$ROOT/etc/dzawrt-wifi-ap-dimatikan" \
+          "$ROOT/etc/dzawrt-wifi-sta-dicoba" 2>/dev/null || true
+    sync 2>/dev/null || true
+    stop_all
+    log "WiFi enabled manually, starting saved mode=$mode"
+    case "$mode" in
+        sta) start_sta ;;
+        *)   start_ap ;;
+    esac
 }
 
 wait_wlan0() {
@@ -177,6 +213,11 @@ start_ap() {
         return 0
     fi
     sleep "$PANTAU"
+    load_conf
+    if [ "$enabled" = 0 ]; then
+        log "WiFi disabled during AP monitor, not restoring"
+        return 0
+    fi
     pid="$(read_pid "$HOSTAPD_PID")"
     if pid_alive "$pid" && \
        "$IW" dev wlan0 info 2>/dev/null | grep -q 'type AP'; then
@@ -265,6 +306,11 @@ start_sta() {
     # Monitor: association + DHCP lease within the timeout.
     n=0
     while [ "$n" -lt "$STA_TIMEOUT" ]; do
+        load_conf
+        if [ "$enabled" = 0 ]; then
+            log "WiFi disabled during station monitor, not falling back"
+            return 0
+        fi
         if sta_connected && sta_has_ip; then
             : > "$ROOT/etc/dzawrt-wifi-sta-stabil" 2>/dev/null || true
             rm -f "$ROOT/etc/dzawrt-wifi-sta-dicoba" 2>/dev/null || true
@@ -285,15 +331,24 @@ case "${1:-start}" in
     start|apply)
         # Boot/hotplug and LuCI apply share this path. On apply the
         # caller stops the old mode first via "apply" handling in
-        # rpcd (stop + start in background).
-        case "$mode" in
-            sta) start_sta ;;
-            *)   start_ap ;;
-        esac
+        # rpcd (stop + start in background). A manual Disable
+        # persists: enabled=0 keeps WiFi off across reboots.
+        if [ "$enabled" = 0 ]; then
+            log "WiFi disabled in config, not starting (enable from LuCI Network > WiFi DzaWrt)"
+            stop_all
+            radio_down
+        else
+            case "$mode" in
+                sta) start_sta ;;
+                *)   start_ap ;;
+            esac
+        fi
         ;;
-    ap)  mode=ap;  save_conf; stop_all; start_ap ;;
-    sta) mode=sta; save_conf; stop_all; start_sta ;;
+    ap)  enabled=1; mode=ap;  save_conf; stop_all; start_ap ;;
+    sta) enabled=1; mode=sta; save_conf; stop_all; start_sta ;;
+    enable) enable_wifi ;;
+    disable) disable_wifi ;;
     stop) stop_all ;;
-    *) echo "usage: $0 [start|apply|ap|sta|stop]" >&2; exit 1 ;;
+    *) echo "usage: $0 [start|apply|ap|sta|enable|disable|stop]" >&2; exit 1 ;;
 esac
 exit 0

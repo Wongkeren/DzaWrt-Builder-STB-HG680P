@@ -32,6 +32,12 @@ const callSetMode = rpc.declare({
 	params: [ 'mode' ],
 	expect: { }
 });
+const callSetEnabled = rpc.declare({
+	object: 'dzawrt-wifi',
+	method: 'set_enabled',
+	params: [ 'enabled' ],
+	expect: { }
+});
 
 
 const DZ_CSS = `
@@ -80,6 +86,12 @@ const DZ_CSS = `
   box-shadow: 0 4px 0 #bf360c, 0 7px 14px rgba(239,108,0,.4) !important; }
 .dz-btn.orange:hover { box-shadow: 0 6px 0 #bf360c, 0 10px 18px rgba(239,108,0,.45) !important; }
 .dz-btn.orange:active { box-shadow: 0 1px 0 #bf360c, 0 3px 8px rgba(239,108,0,.4) !important; }
+.dz-btn.red { background: linear-gradient(180deg,#ef5350,#c62828) !important;
+  box-shadow: 0 4px 0 #7f0000, 0 7px 14px rgba(198,40,40,.4) !important; }
+.dz-btn.red:hover { box-shadow: 0 6px 0 #7f0000, 0 10px 18px rgba(198,40,40,.45) !important; }
+.dz-btn.red:active { box-shadow: 0 1px 0 #7f0000, 0 3px 8px rgba(198,40,40,.4) !important; }
+.dz-state { font-weight: 800; letter-spacing: .06em; }
+.dz-state.on { color: #2e7d32; } .dz-state.off { color: #c62828; }
 .dz-card input[type=text], .dz-card input[type=password], .dz-card select {
   border-radius: 8px !important; transition: box-shadow .2s, border-color .2s; }
 .dz-card input:focus, .dz-card select:focus {
@@ -106,22 +118,57 @@ return view.extend({
 		status = status || {};
 		const cfg = status.config || {};
 
+		let wifiEnabled = cfg.enabled !== false;
+		const toggleBtn = E('button', { 'class': 'btn dz-btn' });
+		const paintToggle = () => {
+			toggleBtn.textContent = wifiEnabled
+				? _('Disable WiFi') : _('Enable WiFi');
+			toggleBtn.className = 'btn dz-btn ' +
+				(wifiEnabled ? 'red' : 'green');
+		};
+		paintToggle();
+		toggleBtn.addEventListener('click', () => {
+			const target = !wifiEnabled;
+			if (!target && !confirm(_('WiFi dimatikan dan tetap mati sesudah reboot, sampai di-Enable lagi. Lanjut?')))
+				return;
+			toggleBtn.disabled = true;
+			callSetEnabled(target).then((r) => {
+				if (r && r.error) {
+					ui.addNotification(null, E('p', r.error), 'error');
+				} else {
+					wifiEnabled = target;
+					paintToggle();
+					ui.addNotification(null, E('p', target
+						? _('WiFi diaktifkan.')
+						: _('WiFi dinonaktifkan.')), 'info');
+				}
+			}).catch((e) => ui.addNotification(null, E('p', String(e)), 'error'))
+			.finally(() => { toggleBtn.disabled = false; });
+		});
+
 		const statusBody = E('tbody');
 		const clientBody = E('tbody');
 		const scanBody = E('tbody');
 
 		const update = (s) => {
 			s = s || {};
+			if (typeof s.enabled === 'boolean' && !toggleBtn.disabled) {
+				wifiEnabled = s.enabled;
+				paintToggle();
+			}
 			const modeText = s.mode === 'sta'
-				? (s.sta && s.sta.connected
-					? _('Client terhubung ke ') + (s.sta.ssid || '-')
-					: _('Client belum terhubung'))
-				: (s.active ? _('AP aktif (hostapd langsung)') : _('AP tidak aktif'));
+				? _('Client') + (s.sta && s.sta.connected
+					? ' — ' + (s.sta.ssid || '-')
+					: ' — ' + _('belum terhubung'))
+				: 'AP';
 			statusBody.replaceChildren(E('tr', { 'class': 'tr' }, [
 				E('td', { 'class': 'td' }, [
 					E('span', { 'class': 'dz-dot' + (s.active ? '' : ' off') }),
-					modeText
+					E('span', { 'class': 'dz-state ' +
+						(s.active ? 'on' : 'off') },
+						s.active ? _('AKTIF') : _('NONAKTIF'))
 				]),
+				E('td', { 'class': 'td' }, modeText),
 				E('td', { 'class': 'td' }, s.ssid || '-'),
 				E('td', { 'class': 'td' }, s.channel || '-'),
 				E('td', { 'class': 'td' }, String(s.clients || 0)),
@@ -266,11 +313,12 @@ return view.extend({
 			E('style', {}, DZ_CSS),
 			E('div', { 'class': 'dz-hero' }, [
 				E('h2', {}, _('WiFi DzaWrt')),
-				E('p', {}, _('WiFi internal HG680P dijalankan langsung (hostapd/wpa_supplicant), bukan netifd. Satu radio, satu mode aktif: AP atau client.'))
+				E('p', {}, _('WiFi internal HG680P. Satu radio, satu mode aktif: AP atau client.'))
 			]),
 			card(_('Status'), [
-				table([ _('Status'), _('SSID'), _('Channel'), _('Client'),
-					_('IP client mode') ], statusBody)
+				table([ _('Status'), _('Mode'), _('SSID'), _('Channel'),
+					_('Client'), _('IP client mode') ], statusBody),
+				E('div', { 'class': 'cbi-page-actions' }, toggleBtn)
 			]),
 			card(_('Client terhubung ke AP'), [
 				table([ _('Hostname'), _('IP'), _('MAC'), _('Sinyal') ], clientBody)

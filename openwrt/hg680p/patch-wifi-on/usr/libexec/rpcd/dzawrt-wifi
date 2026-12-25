@@ -26,12 +26,13 @@ json_escape() {
 }
 
 # Config defaults = proven K6 AP; file overrides.
-mode=ap; ap_ssid=DzaWrt; ap_channel=6; ap_encryption=none; ap_key=
+enabled=1; mode=ap; ap_ssid=DzaWrt; ap_channel=6; ap_encryption=none; ap_key=
 sta_ssid=; sta_encryption=none; sta_key=
 load_conf() {
-    mode=ap; ap_ssid=DzaWrt; ap_channel=6; ap_encryption=none; ap_key=
+    enabled=1; mode=ap; ap_ssid=DzaWrt; ap_channel=6; ap_encryption=none; ap_key=
     sta_ssid=; sta_encryption=none; sta_key=
     [ -f "$CONF" ] && . "$CONF"
+    case "$enabled" in 0) ;; *) enabled=1 ;; esac
 }
 
 save_conf() {
@@ -39,6 +40,7 @@ save_conf() {
     esc() { printf '%s' "$1" | sed "s/'/'\\\\''/g"; }
     {
         echo "# DzaWrt WiFi config. Managed from LuCI Network > WiFi DzaWrt."
+        echo "enabled='$(esc "$enabled")'"
         echo "mode='$(esc "$mode")'"
         echo "ap_ssid='$(esc "$ap_ssid")'"
         echo "ap_channel='$(esc "$ap_channel")'"
@@ -61,6 +63,17 @@ apply_bg() {
         "$MANAGER" start >/dev/null 2>&1 &
     else
         ( "$MANAGER" stop; "$MANAGER" start ) >/dev/null 2>&1 &
+    fi
+}
+
+# Manual Enable/Disable through the manager (it persists
+# enabled=0/1, stops/starts the saved mode, radio down on
+# disable). Background on the device: enable monitors stability.
+manager_cmd_bg() {
+    if [ -n "$ROOT" ]; then
+        "$MANAGER" "$1" >/dev/null 2>&1
+    else
+        "$MANAGER" "$1" >/dev/null 2>&1 &
     fi
 }
 
@@ -124,9 +137,12 @@ status() {
     active=false
     if [ "$type" = "AP" ] && [ -n "$ssid" ]; then active=true; fi
     if [ "$sta_connected" = true ]; then active=true; fi
+    # Manually disabled WiFi is never reported active.
+    [ "$enabled" = 0 ] && active=false
 
-    printf '{"active":%s,"mode":"%s","ssid":"%s","channel":"%s","freq":"%s","type":"%s","txpower":"%s","clients":%s,"stations":[' \
-        "$active" "$(json_escape "$mode")" "$(json_escape "$ssid")" \
+    printf '{"active":%s,"enabled":%s,"mode":"%s","ssid":"%s","channel":"%s","freq":"%s","type":"%s","txpower":"%s","clients":%s,"stations":[' \
+        "$active" "$([ "$enabled" = 1 ] && echo true || echo false)" \
+        "$(json_escape "$mode")" "$(json_escape "$ssid")" \
         "$(json_escape "$channel")" "$(json_escape "$freq")" \
         "$(json_escape "$type")" "$(json_escape "$txpower")" "$clients"
     first=1
@@ -145,7 +161,8 @@ status() {
         "$sta_connected" "$(json_escape "$sta_bssid")" \
         "$(json_escape "$([ "$mode" = sta ] && echo "$ssid" || echo "$sta_ssid")")" \
         "$(json_escape "$sta_signal")" "$(json_escape "$sta_ip")"
-    printf '"config":{"mode":"%s","ap_ssid":"%s","ap_channel":"%s","ap_encryption":"%s","ap_has_key":%s,"sta_ssid":"%s","sta_encryption":"%s","sta_has_key":%s}}\n' \
+    printf '"config":{"enabled":%s,"mode":"%s","ap_ssid":"%s","ap_channel":"%s","ap_encryption":"%s","ap_has_key":%s,"sta_ssid":"%s","sta_encryption":"%s","sta_has_key":%s}}\n' \
+        "$([ "$enabled" = 1 ] && echo true || echo false)" \
         "$(json_escape "$mode")" "$(json_escape "$ap_ssid")" \
         "$(json_escape "$ap_channel")" "$(json_escape "$ap_encryption")" \
         "$([ -n "$ap_key" ] && echo true || echo false)" \
@@ -225,7 +242,7 @@ set_ap() {
     ap_ssid="$new_ssid"; ap_channel="$new_channel"
     ap_encryption="$new_enc"; ap_key="$new_key"
     [ "$new_enc" = "none" ] && ap_key=""
-    mode=ap
+    enabled=1; mode=ap
     save_conf; apply_bg
     echo '{"ok":true,"mode":"ap"}'
 }
@@ -241,7 +258,7 @@ set_sta() {
     valid_key "$new_enc" "$new_key" || err "Password WPA2 harus 8-63 karakter"
     sta_ssid="$new_ssid"; sta_encryption="$new_enc"; sta_key="$new_key"
     [ "$new_enc" = "none" ] && sta_key=""
-    mode=sta
+    enabled=1; mode=sta
     # Fresh attempt: clear anti-lockout markers for this try.
     rm -f "$ROOT/etc/dzawrt-wifi-sta-dicoba" "$ROOT/etc/dzawrt-wifi-sta-stabil" 2>/dev/null || true
     save_conf; apply_bg
@@ -259,13 +276,31 @@ set_mode() {
             mode=sta ;;
         *) err "Mode harus ap atau sta" ;;
     esac
+    enabled=1
     save_conf; apply_bg
     printf '{"ok":true,"mode":"%s"}\n' "$mode"
 }
 
+set_enabled() {
+    read_args; load_conf
+    case "$(get_str enabled)" in
+        true|True|1) enabled=1 ;;
+        false|False|0) enabled=0 ;;
+        *) err "enabled harus true atau false" ;;
+    esac
+    save_conf
+    if [ "$enabled" = 1 ]; then
+        manager_cmd_bg enable
+    else
+        manager_cmd_bg disable
+    fi
+    printf '{"ok":true,"enabled":%s,"mode":"%s"}\n' \
+        "$([ "$enabled" = 1 ] && echo true || echo false)" "$mode"
+}
+
 case "$1" in
     list)
-        echo '{"status":{},"scan":{},"set_ap":{"ssid":"str","channel":"int","encryption":"str","key":"str"},"set_sta":{"ssid":"str","encryption":"str","key":"str"},"set_mode":{"mode":"str"}}'
+        echo '{"status":{},"scan":{},"set_ap":{"ssid":"str","channel":"int","encryption":"str","key":"str"},"set_sta":{"ssid":"str","encryption":"str","key":"str"},"set_mode":{"mode":"str"},"set_enabled":{"enabled":"bool"}}'
         ;;
     call)
         case "$2" in
@@ -274,6 +309,7 @@ case "$1" in
             set_ap) set_ap ;;
             set_sta) set_sta ;;
             set_mode) set_mode ;;
+            set_enabled) set_enabled ;;
             *) echo '{"error":"unknown method"}'; exit 1 ;;
         esac
         ;;
