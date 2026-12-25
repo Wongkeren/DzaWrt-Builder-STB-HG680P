@@ -231,8 +231,14 @@ return view.extend({
 			cells.push(E('td', { 'class': 'td' },
 				(s.mode === 'sta' && s.sta && s.sta.ip)
 					? s.sta.ip : '-'));
-			statusBody.replaceChildren(
-				E('tr', { 'class': 'tr' }, cells));
+			const rows = [ E('tr', { 'class': 'tr' }, cells) ];
+			if (s.lan && s.lan.conflict) {
+				rows.push(E('tr', { 'class': 'tr' }, [
+					E('td', { 'class': 'td', 'colspan': '6' },
+						_('Peringatan: subnet LAN sama dengan WiFi tujuan, internet client bisa macet. Ganti subnet LAN sendiri di Network > Interfaces > lan (mis. 192.168.2.1), lalu sambung ulang client.'))
+				]));
+			}
+			statusBody.replaceChildren.apply(statusBody, rows);
 			const stations = s.stations || [];
 			clientBody.replaceChildren.apply(clientBody,
 				stations.length ? stations.map((st) =>
@@ -419,7 +425,7 @@ return view.extend({
 			]),
 			card(_('Mode client (sambung ke WiFi lain)'), [
 				E('div', { 'class': 'cbi-map-descr' },
-					_('STB menyambung ke router/AP lain sebagai client jalur sendiri bypass netifd seperti AP (wpa_supplicant + udhcpc + NAT sendiri) dan membagikan koneksi ke LAN. Nama interface tetap manual, hanya buat data tampilan di Interfaces, tidak menggerakkan radio. Status AKTIF mode client dan IP tampil di kartu Status. Bila gagal tersambung dalam 60 detik, STB otomatis kembali ke mode AP agar LuCI tetap bisa diakses.')),
+					_('STB menyambung ke router/AP lain sebagai client jalur sendiri bypass netifd seperti AP (wpa_supplicant + udhcpc + NAT sendiri) dan membagikan koneksi ke LAN. Nama interface tetap manual, hanya buat data tampilan di Interfaces, tidak menggerakkan radio. Status AKTIF mode client dan IP wlan0 tampil di kartu Status (kolom IP client mode); halaman Interfaces tidak menampilkan IP interface data ini karena tidak dijalankan netifd, IP-nya tersimpan di data interface. Bila gagal tersambung dalam 60 detik, STB otomatis kembali ke mode AP agar LuCI tetap bisa diakses.')),
 				E('div', { 'class': 'cbi-page-actions' }, scanBtn),
 				table([ _('SSID'), _('Channel'), _('Sinyal'), _('Enkripsi'), '' ],
 					scanBody),

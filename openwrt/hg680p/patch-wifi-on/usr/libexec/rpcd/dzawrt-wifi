@@ -209,6 +209,16 @@ status() {
     clients=0
     [ -n "$stations" ] && clients="$(printf '%s\n' "$stations" | wc -l | tr -d ' ')"
 
+    # LAN address + subnet-conflict warning (no auto shift;
+    # the user changes the LAN subnet themselves).
+    lan_ip="$("$UCI" -q get network.lan.ipaddr 2>/dev/null)"
+    [ -n "$lan_ip" ] || lan_ip="$("$IP" -4 addr show dev br-lan 2>/dev/null | sed -n 's/.*inet \([0-9.]*\)\/.*/\1/p' | head -1)"
+    lan_conflict=false
+    if [ "$mode" = sta ] && [ -n "$lan_ip" ] && [ -n "$sta_ip" ] && \
+       [ "${lan_ip%.*}" = "${sta_ip%.*}" ]; then
+        lan_conflict=true
+    fi
+
     active=false
     if [ "$mode" = ap ] && [ "$type" = "AP" ] && [ -n "$ssid" ]; then active=true; fi
     if [ "$mode" = sta ] && [ "$sta_connected" = true ]; then active=true; fi
@@ -240,6 +250,8 @@ status() {
         "$(json_escape "$sta_signal")" "$(json_escape "$sta_ip")" \
         "$(json_escape "$([ "$mode" = sta ] && echo "$channel" || echo "$sta_channel")")" \
         "$(json_escape "$sta_interface")"
+    printf '"lan":{"ip":"%s","conflict":%s},' \
+        "$(json_escape "$lan_ip")" "$lan_conflict"
     printf '"config":{"enabled":%s,"mode":"%s","ap_ssid":"%s","ap_channel":"%s","ap_encryption":"%s","ap_has_key":%s,"sta_ssid":"%s","sta_encryption":"%s","sta_has_key":%s,"sta_channel":"%s","sta_interface":"%s"}}\n' \
         "$([ "$enabled" = 1 ] && echo true || echo false)" \
         "$(json_escape "$config_mode")" "$(json_escape "$ap_ssid")" \

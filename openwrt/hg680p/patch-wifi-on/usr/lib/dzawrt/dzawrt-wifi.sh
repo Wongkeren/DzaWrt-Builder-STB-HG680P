@@ -25,6 +25,9 @@ IP="${DZAWRT_IP_BIN:-ip}"
 IW="${DZAWRT_IW_BIN:-iw}"
 UDHCPC="${DZAWRT_UDHCPC_BIN:-udhcpc}"
 IPTABLES="${DZAWRT_IPTABLES_BIN:-iptables}"
+NFT="${DZAWRT_NFT_BIN:-nft}"
+DNSMASQ_INIT="${DZAWRT_DNSMASQ_INIT:-/etc/init.d/dnsmasq}"
+UDHCPC_SCRIPT="${DZAWRT_UDHCPC_SCRIPT:-/usr/lib/dzawrt/udhcpc.script}"
 UCI="${DZAWRT_UCI_BIN:-uci}"
 CONF="$ROOT/etc/dzawrt/wifi.conf"
 CONF_BAK="$ROOT/etc/dzawrt/wifi.conf.bak"
@@ -34,6 +37,8 @@ WPA_RUN="$ROOT/tmp/dzawrt-wpa.conf"
 WPA_PID="$ROOT/tmp/dzawrt-wpa.pid"
 DHCP_PID="$ROOT/tmp/dzawrt-udhcpc.pid"
 LOG="$ROOT/tmp/dzawrt-wifi.log"
+LEASE_FILE="$ROOT/tmp/dzawrt-sta-lease"
+RESOLV_AUTO="$ROOT/tmp/resolv.conf.d/resolv.conf.auto"
 PANTAU="${DZAWRT_WIFI_PANTAU:-60}"
 STA_TIMEOUT="${DZAWRT_WIFI_STA_TIMEOUT:-60}"
 
@@ -121,11 +126,24 @@ create_sta_interface() {
     rm -f "$ROOT/etc/dzawrt-wifi-sta-iface-stabil" 2>/dev/null || true
     : > "$ROOT/etc/dzawrt-wifi-sta-iface-dicoba" 2>/dev/null || true
     sync 2>/dev/null || true
+    # Record the lease address on the interface itself: an
+    # auto=0 interface is never started by netifd, so the
+    # Interfaces page cannot show its runtime IPv4. The IP is
+    # stored as interface data (visible in Edit) and shown
+    # live in the WiFi DzaWrt status card instead.
+    wan_a="$(addr_of wlan0)"; wan_ip="${wan_a%/*}"
+    sta_gw="$(lease_field router)"; sta_dns="$(lease_field dns)"
+    sta_mask="$(lease_field mask)"; [ -n "$sta_mask" ] || sta_mask='255.255.255.0'
     "$UCI" -q batch <<EOF 2>>"$LOG"
 set network.$sta_interface=interface
 set network.$sta_interface.proto='dhcp'
 set network.$sta_interface.device='wlan0'
 set network.$sta_interface.auto='0'
+set network.$sta_interface.ipaddr='$wan_ip'
+set network.$sta_interface.netmask='$sta_mask'
+set network.$sta_interface.gateway='$sta_gw'
+set network.$sta_interface.dns='$sta_dns'
+set network.$sta_interface.dzawrt_ip='$wan_ip'
 commit network
 EOF
     [ "$?" = 0 ] || { log "creating UCI interface $sta_interface failed; DHCP via udhcpc"; return 1; }
@@ -184,6 +202,113 @@ remove_sta_interface() {
     sync 2>/dev/null || true
 }
 
+# --- Client internet plumbing (own path, no netifd on wlan0) ---
+# HARDWARE LESSON 2026-12-25 run #44: client associated + DHCP
+# lease, but ping 8.8.8.8 100% loss, DNS REFUSED. Causes: LAN
+# subnet 192.168.1.0/24 identical to upstream (gateway = own LAN
+# IP), NAT added via legacy iptables (empty under fw4/nftables),
+# and dnsmasq never learned the upstream DNS. Fixes below run
+# only after station+DHCP prove stable: nftables masquerade out
+# wlan0, upstream DNS into dnsmasq resolvfile, and on subnet
+# conflict only warns in LuCI (user changes LAN subnet manually).
+addr_of() { # $1=dev -> "ip/prefix" or empty
+    "$IP" -4 addr show dev "$1" 2>/dev/null | \
+        sed -n 's/.*inet \([0-9.]*\/[0-9]*\).*/\1/p' | head -1
+}
+net_of() { # $1=ip $2=prefix -> network address
+    printf '%s %s\n' "$1" "$2" | awk -F'[. ]' '{
+        ip = $1*16777216 + $2*65536 + $3*256 + $4
+        host = 32 - $5; size = 1
+        for (i=0;i<host;i++) size *= 2
+        net = ip - (ip % size)
+        printf "%d.%d.%d.%d", net/16777216, (net%16777216)/65536, (net%65536)/256, net%256 }'
+}
+mask_prefix() { # dotted netmask -> prefix, default 24
+    case "$1" in
+        255.255.255.0) echo 24 ;; 255.255.0.0) echo 16 ;;
+        255.0.0.0) echo 8 ;; 255.255.255.128) echo 25 ;;
+        *) echo 24 ;;
+    esac
+}
+lease_field() { # $1=key from udhcpc lease record
+    [ -f "$LEASE_FILE" ] && sed -n "s/^$1=//p" "$LEASE_FILE" | head -1
+}
+nat_setup() {
+    echo 1 > "$ROOT/proc/sys/net/ipv4/ip_forward" 2>/dev/null || true
+    if "$NFT" -f - >> "$LOG" 2>&1 <<'EOF'
+table ip dzawrt_wifi {
+    chain postrouting {
+        type nat hook postrouting priority 100; policy accept;
+        oifname "wlan0" masquerade
+    }
+}
+EOF
+    then
+        log "NAT masquerade out wlan0 via nftables (fw4)"
+    else
+        "$IPTABLES" -t nat -C POSTROUTING -o wlan0 -j MASQUERADE 2>/dev/null || \
+            "$IPTABLES" -t nat -A POSTROUTING -o wlan0 -j MASQUERADE >> "$LOG" 2>&1 || true
+        log "NAT masquerade out wlan0 via iptables fallback"
+    fi
+}
+nat_cleanup() {
+    "$NFT" delete table ip dzawrt_wifi >> "$LOG" 2>&1 || true
+    "$IPTABLES" -t nat -D POSTROUTING -o wlan0 -j MASQUERADE >> "$LOG" 2>&1 || true
+}
+dns_setup() {
+    # Farid: Google DNS only, not upstream DNS.
+    dns_list="8.8.8.8 8.8.4.4"
+    mkdir -p "$ROOT/tmp/resolv.conf.d" 2>/dev/null || true
+    {
+        echo "# dzawrt-wifi Google DNS for client mode"
+        for d in $dns_list; do echo "nameserver $d"; done
+    } > "$RESOLV_AUTO" 2>/dev/null || true
+    log "Google DNS for dnsmasq: $dns_list"
+}
+dns_cleanup() {
+    if [ -f "$RESOLV_AUTO" ] && grep -q 'dzawrt-wifi Google DNS' "$RESOLV_AUTO" 2>/dev/null; then
+        rm -f "$RESOLV_AUTO" 2>/dev/null || true
+    fi
+}
+dnsmasq_restart() {
+    [ -x "$ROOT$DNSMASQ_INIT" ] && "$ROOT$DNSMASQ_INIT" restart >> "$LOG" 2>&1 || \
+    [ -x "$DNSMASQ_INIT" ] && [ -z "$ROOT" ] && "$DNSMASQ_INIT" restart >> "$LOG" 2>&1 || true
+}
+lan_current() { # echoes "ip prefix"
+    ip="$("$UCI" -q get network.lan.ipaddr 2>/dev/null)"
+    if [ -n "$ip" ]; then
+        echo "$ip $(mask_prefix "$("$UCI" -q get network.lan.netmask 2>/dev/null)")"
+    else
+        a="$(addr_of br-lan)"
+        [ -n "$a" ] && echo "${a%/*} ${a#*/}"
+    fi
+}
+subnet_warn_if_conflict() {
+    # Farid: no automatic LAN shift; the user changes the LAN
+    # subnet themselves. Only warn (log + LuCI status card).
+    wan_a="$(addr_of wlan0)"; [ -n "$wan_a" ] || return 0
+    wan_net="$(net_of "${wan_a%/*}" "${wan_a#*/}")"
+    set -- $(lan_current); lan_ip="$1"; lan_pfx="${2:-24}"
+    [ -n "$lan_ip" ] || return 0
+    if [ "$(net_of "$lan_ip" "$lan_pfx")" = "$wan_net" ]; then
+        log "WARNING subnet conflict: LAN $lan_ip/$lan_pfx same as upstream $wan_net; change the LAN subnet manually (LuCI Network > Interfaces > lan) for client internet"
+    fi
+}
+restore_lan() {
+    # Client teardown: NAT + upstream DNS cleanup. The LAN
+    # subnet is never changed automatically.
+    nat_cleanup
+    dns_cleanup
+    dnsmasq_restart
+}
+setup_client_network() {
+    nat_setup
+    dns_setup
+    subnet_warn_if_conflict
+    dnsmasq_restart
+}
+
+
 stop_all() {
     for pf in "$HOSTAPD_PID" "$WPA_PID" "$DHCP_PID"; do
         pid="$(read_pid "$pf")"
@@ -210,6 +335,7 @@ disable_wifi() {
     enabled=0; save_conf
     stop_all
     remove_sta_interface
+    restore_lan
     radio_down
     log "WiFi disabled manually (mode=$mode kept, stays off after reboot)"
 }
@@ -312,8 +438,9 @@ gen_hostapd_conf() {
 }
 
 start_ap() {
-    # AP mode has no client UCI interface.
+    # AP mode has no client UCI interface; clean client NAT/DNS.
     remove_sta_interface
+    restore_lan
     # Already running (repeated hotplug): do not start twice.
     if pid_alive "$(read_pid "$HOSTAPD_PID")"; then
         log "hostapd already running, skipping"
@@ -489,12 +616,10 @@ start_sta() {
     # DHCP via busybox udhcpc: the proven path. netifd DHCP via
     # the UCI interface is what hung, so it never owns wlan0.
     "$UDHCPC" -i wlan0 -p "$DHCP_PID" -b -t 10 -T 3 \
-        -s /usr/share/udhcpc/default.script >> "$LOG" 2>&1 || \
+        -s "$UDHCPC_SCRIPT" >> "$LOG" 2>&1 || \
         log "udhcpc start failed"
-    # NAT for LAN clients behind the station uplink (WISP style).
-    echo 1 > "$ROOT/proc/sys/net/ipv4/ip_forward" 2>/dev/null || true
-    "$IPTABLES" -t nat -C POSTROUTING -o wlan0 -j MASQUERADE 2>/dev/null || \
-        "$IPTABLES" -t nat -A POSTROUTING -o wlan0 -j MASQUERADE >> "$LOG" 2>&1 || true
+    # NAT/DNS/subnet plumbing runs after the lease proves
+    # stable (setup_client_network), like the UCI interface.
     # Monitor: association + DHCP lease within the timeout.
     n=0
     while [ "$n" -lt "$STA_TIMEOUT" ]; do
@@ -509,6 +634,7 @@ start_sta() {
             cp "$CONF" "$CONF_BAK" 2>/dev/null || true
             sync 2>/dev/null || true
             log "station connected with DHCP lease after ${n}s, config saved as known-good"
+            setup_client_network
             # Only now, proven stable, create the UCI interface
             # (auto=0, no ifup/reload). Skip it if a previous
             # creation attempt never proved stable (hang guard);
@@ -539,6 +665,7 @@ case "${1:-start}" in
         if [ "$enabled" = 0 ]; then
             log "WiFi disabled in config, not starting (enable from LuCI Network > WiFi DzaWrt)"
             stop_all
+            restore_lan
             radio_down
         else
             case "$mode" in
