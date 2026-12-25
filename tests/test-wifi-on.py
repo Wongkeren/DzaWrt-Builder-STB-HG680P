@@ -446,6 +446,56 @@ exit 0
         assert 'wpa=2' in conf and 'wpa_passphrase=rahasia123' in conf
         print('PASS manager-ap-wpa2')
 
+    # AP internet sharing: upstream apa pun (tethering USB di
+    # usb0) dibagikan ke client AP seperti mode client:
+    # forwarding disisipkan ke chain fw4, NAT masquerade,
+    # DNS Google mode 644 + restart dnsmasq.
+    with tempfile.TemporaryDirectory() as td:
+        td = pathlib.Path(td); env = manager_env(td, IW_AP)
+        env['DZAWRT_IP_BIN'] = str(fake_bin(td, 'ip', """#!/bin/sh
+echo "$@" >> "$DZAWRT_WIFI_ROOT/ip.log"
+case "$*" in
+  *"route show default"*) printf 'default via 10.233.255.29 dev wlan0 \ndefault via 10.166.227.214 dev usb0 proto static src 10.166.227.111 metric 20\n' ;;
+  *"addr show"*) echo '    inet 192.168.1.1/24 brd 192.168.1.255 scope global br-lan' ;;
+esac
+exit 0
+"""))
+        env['DZAWRT_NFT_BIN'] = str(fake_bin(td, 'nft',
+            '#!/bin/sh\necho "$@" >> "$DZAWRT_WIFI_ROOT/nft.log"\n'
+            '[ "$1" = -f ] && cat >> "$DZAWRT_WIFI_ROOT/nft.log" 2>/dev/null\n'
+            'exit 0\n'))
+        (td / 'etc/init.d').mkdir(parents=True, exist_ok=True)
+        dnsmasq_stub = td / 'etc/init.d/dnsmasq'
+        dnsmasq_stub.write_text(
+            '#!/bin/sh\n'
+            'f="$DZAWRT_WIFI_ROOT/tmp/resolv.conf.d/resolv.conf.auto"\n'
+            'm=$(stat -c %a "$f" 2>/dev/null || echo absent)\n'
+            'echo "$1 mode=$m" >> "$DZAWRT_WIFI_ROOT/dnsmasq.log"\n')
+        dnsmasq_stub.chmod(0o755)
+        proc = subprocess.run(['sh', str(MANAGER), 'start'], env=env,
+                              capture_output=True, text=True)
+        assert proc.returncode == 0, proc.stderr
+        nft_log = (td / 'nft.log').read_text()
+        assert 'oifname "usb0" masquerade' in nft_log, nft_log
+        assert 'insert rule inet fw4 forward iifname "br-lan" oifname "usb0" accept comment "dzawrt-wifi"' in nft_log, nft_log
+        assert 'insert rule inet fw4 forward iifname "usb0" oifname "br-lan" ct state established,related accept comment "dzawrt-wifi"' in nft_log, nft_log
+        resolv = (td / 'tmp/resolv.conf.d/resolv.conf.auto').read_text()
+        assert 'nameserver 8.8.8.8' in resolv, resolv
+        assert 'restart mode=644' in (td / 'dnsmasq.log').read_text()
+        log = (td / 'tmp/dzawrt-wifi.log').read_text()
+        # Default route sisa client via wlan0 (metric 0) tidak
+        # boleh menang atas tethering usb0: dibersihkan dan
+        # upstream dipilih yang bukan wlan0/br-lan.
+        assert 'AP internet sharing via upstream usb0' in log, log
+        ip_log = (td / 'ip.log').read_text()
+        assert 'route del default dev wlan0' in ip_log, ip_log
+        assert 'addr flush dev wlan0' in ip_log, ip_log
+        # Hotplug iface memasang ulang saat upstream muncul.
+        hotplug = (ROOT / 'openwrt/hg680p/patch-wifi-on/etc/'
+                   'hotplug.d/iface/99-dzawrt-wifi-ap').read_text()
+        assert 'ap-internet' in hotplug and 'ifup' in hotplug
+        print('PASS manager-ap-internet-sharing-usb0')
+
     # Anti hang-loop AP tanpa backup: hostapd tidak dijalankan.
     with tempfile.TemporaryDirectory() as td:
         td = pathlib.Path(td); env = manager_env(td, IW_AP)
