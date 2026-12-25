@@ -179,9 +179,11 @@ for f in dist/*.img.gz; do
 done
 [ -n "$kernel_versi" ] || kernel_versi="$kernel"
 
-# Catatan Release hanya berisi update perangkat: judul, What's new,
-# Pembaruan dengan isi yang sama, pilihan centang persis, SHA256SUMS.
-# Tanpa link download di badan catatan dan tanpa baris berulang.
+# Catatan Release hanya berisi update perangkat: langsung What's
+# new (judul Release workflow sudah menyebut perangkat/versi/
+# kernel/WIFI On-Off, jangan diulang sebagai H1), Pembaruan dengan
+# isi yang sama, pilihan centang persis, SHA256SUMS. Tanpa link
+# download di badan catatan dan tanpa baris berulang.
 updates_en=()
 updates_id=()
 tambah_update() {
@@ -264,8 +266,6 @@ if [ "$alat_tambahan" = "true" ]; then
 fi
 
 {
-  echo "# DzaWrt HG680P-OpenWrt $version-$kernel_nama kernel $kernel_versi - $wifi_label"
-  echo
   echo "## What's new"
   echo
   for update in "${updates_en[@]}"; do echo "- $update"; done

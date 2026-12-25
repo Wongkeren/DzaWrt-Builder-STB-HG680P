@@ -91,8 +91,8 @@ def main():
         pemicu = dok.get(True) or dok.get("on")
         assert "workflow_dispatch" in pemicu, salinan
 
-    # Catatan Release: judul perangkat+versi+kernel, What's new,
-    # Pembaruan, pilihan centang persis, SHA256SUMS; tanpa link
+    # Catatan Release: langsung What's new (tanpa H1 dobel judul
+    # Release workflow), Pembaruan, pilihan centang, SHA256SUMS;
     # download, tanpa bagian kelemahan/belum teruji, tanpa baris dobel.
     import re as _re
     _terlarang = _re.compile(
@@ -100,7 +100,8 @@ def main():
         r"untested|peringatan|warning|https?://", _re.I)
 
     def cek_format(n, judul):
-        assert n.splitlines()[0] == judul, n.splitlines()[0]
+        assert n.splitlines()[0] == "## What's new", n.splitlines()[0]
+        assert judul not in n, judul
         urutan = [n.index(h) for h in (
             "## What's new", "## Pembaruan",
             "## Pilihan centang", "## SHA256SUMS")]
@@ -124,7 +125,7 @@ def main():
                   "-ophub kernel 6.12.123 - WIFI On")
     assert "- Sumber kernel: `sumber_kernel=ophub`" in n
 
-    # Cabang lain tetap format yang sama, judul menyebut cabangnya.
+    # Cabang lain tetap format yang sama.
     n = notes("sumber_kernel=ophub wifi_internal=true", kernel="6.18.y")
     cek_format(n, "# DzaWrt HG680P-OpenWrt 25.12.7"
                   "-ophub kernel 6.12.123 - WIFI On")
@@ -140,7 +141,7 @@ def main():
     n = notes("wifi_internal=true")
     assert "- Sumber kernel: `sumber_kernel=ophub`" in n
 
-    # WiFi tidak dicentang: judul WIFI Off dan asset -wifi-off.img.gz
+    # WiFi tidak dicentang: asset -wifi-off.img.gz
     # (diperiksa di notes()).
     n = notes("sumber_kernel=ophub wifi_internal=false")
     cek_format(n, "# DzaWrt HG680P-OpenWrt 25.12.7"
