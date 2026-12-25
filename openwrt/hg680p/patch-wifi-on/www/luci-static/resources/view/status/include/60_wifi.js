@@ -28,7 +28,8 @@ function renderDirect(st) {
 	st = st || {};
 	const active = !!st.active;
 	const mode = st.mode === 'sta' ? 'Client' : 'Access Point';
-	const ssid = st.ssid || (st.config && st.config.ap_ssid) || '-';
+	const ssid = st.ssid || (st.sta && st.sta.ssid) ||
+		(st.config && (st.mode === 'sta' ? st.config.sta_ssid : st.config.ap_ssid)) || '-';
 	const stations = Array.isArray(st.stations) ? st.stations : [];
 
 	const head = E('div', { 'class': 'tr' }, [

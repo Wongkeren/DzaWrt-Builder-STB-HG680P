@@ -16,6 +16,9 @@ ROOT="${DZAWRT_WIFI_ROOT:-}"
 IW="${DZAWRT_IW_BIN:-iw}"
 IP="${DZAWRT_IP_BIN:-ip}"
 HOSTAPD_CLI="${DZAWRT_HOSTAPD_CLI:-hostapd_cli}"
+HOSTAPD_BIN="${DZAWRT_HOSTAPD_BIN:-/usr/sbin/hostapd}"
+WPA_BIN="${DZAWRT_WPA_BIN:-/usr/sbin/wpa_supplicant}"
+UCI="${DZAWRT_UCI_BIN:-uci}"
 CTRL="${DZAWRT_HOSTAPD_CTRL:-/var/run/hostapd-dzawrt}"
 CONF="$ROOT/etc/dzawrt/wifi.conf"
 LEASES="${DZAWRT_DHCP_LEASES:-$ROOT/tmp/dhcp.leases}"
@@ -27,10 +30,10 @@ json_escape() {
 
 # Config defaults = proven K6 AP; file overrides.
 enabled=1; mode=ap; ap_ssid=DzaWrt; ap_channel=6; ap_encryption=none; ap_key=
-sta_ssid=; sta_encryption=none; sta_key=
+sta_ssid=; sta_encryption=none; sta_key=; sta_channel=; sta_interface=wwan
 load_conf() {
     enabled=1; mode=ap; ap_ssid=DzaWrt; ap_channel=6; ap_encryption=none; ap_key=
-    sta_ssid=; sta_encryption=none; sta_key=
+    sta_ssid=; sta_encryption=none; sta_key=; sta_channel=; sta_interface=wwan
     [ -f "$CONF" ] && . "$CONF"
     case "$enabled" in 0) ;; *) enabled=1 ;; esac
 }
@@ -49,6 +52,8 @@ save_conf() {
         echo "sta_ssid='$(esc "$sta_ssid")'"
         echo "sta_encryption='$(esc "$sta_encryption")'"
         echo "sta_key='$(esc "$sta_key")'"
+        echo "sta_channel='$(esc "$sta_channel")'"
+        echo "sta_interface='$(esc "$sta_interface")'"
     } > "$CONF.tmp" && mv "$CONF.tmp" "$CONF"
     chmod 600 "$CONF" 2>/dev/null || true
     sync 2>/dev/null || true
@@ -104,64 +109,109 @@ detect_chip() {
 
 status() {
     load_conf
+    config_mode="$mode"
     chip="$(detect_chip)"
     case "$chip" in
         rtl8189fs) variant="pantat-hitam" ;;
         rtl8188fu) variant="pantat-putih" ;;
         *) variant="unknown" ;;
     esac
-    info="$("$IW" dev wlan0 info 2>/dev/null)"
+    # Timeouts: a stale hostapd control socket or a vendor iw
+    # call must never hang the status reply (LuCI then showed a
+    # stale NONAKTIF/AP table while the client was connected).
+    info="$(timeout 5 "$IW" dev wlan0 info 2>/dev/null)"
     ssid="$(printf '%s\n' "$info" | sed -n 's/^[[:space:]]*ssid //p' | head -1)"
     channel="$(printf '%s\n' "$info" | sed -n 's/^[[:space:]]*channel \([0-9]*\).*/\1/p' | head -1)"
-    freq="$(printf '%s\n' "$info" | sed -n 's/.*(\([0-9]*\) MHz).*/\1/p' | head -1)"
+    freq="$(printf '%s\n' "$info" | sed -n 's/.*(\([0-9.]*\) MHz).*/\1/p' | head -1)"
     type="$(printf '%s\n' "$info" | sed -n 's/^[[:space:]]*type //p' | head -1)"
     txpower="$(printf '%s\n' "$info" | sed -n 's/^[[:space:]]*txpower //p' | head -1)"
     bssid="$(printf '%s\n' "$info" | sed -n 's/^[[:space:]]*addr //p' | head -1)"
 
-    # Clients from iw station dump (proven), signal included.
-    stations="$("$IW" dev wlan0 station dump 2>/dev/null | awk '
-        /^Station / { if (mac != "") print mac, sig; mac=$2; sig="" }
-        /signal:/ { sig=$2 }
-        END { if (mac != "") print mac, sig }
-    ')"
-    # Fallback/merge: hostapd_cli all_sta when available.
-    if [ -z "$stations" ] && { [ -S "$CTRL/wlan0" ] || [ -e "$CTRL/wlan0" ]; }; then
-        stations="$("$HOSTAPD_CLI" -p "$CTRL" -i wlan0 all_sta 2>/dev/null | \
-            grep -E '^([0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}$' | \
-            awk '{ print $1, "" }')"
-    fi
-    clients=0
-    [ -n "$stations" ] && clients="$(printf '%s\n' "$stations" | wc -l | tr -d ' ')"
-
-    # Channel fallback chain: hostapd_cli status, then config.
-    if [ -z "$channel" ] && [ "$type" = "AP" ]; then
-        if [ -S "$CTRL/wlan0" ] || [ -e "$CTRL/wlan0" ]; then
-            channel="$("$HOSTAPD_CLI" -p "$CTRL" -i wlan0 status 2>/dev/null | \
-                sed -n 's/^channel=//p' | head -1)"
-        fi
-        [ -n "$channel" ] || channel="$ap_channel"
-    fi
-
-    # Station link state.
-    link="$("$IW" dev wlan0 link 2>/dev/null)"
+    # Station link state. The vendor cfg80211 reports type/SSID
+    # in `iw info` but no channel/freq; `iw link` may carry only
+    # the Connected line. Parse what exists, fall back to the
+    # saved client SSID/channel and the wlan0 DHCP address.
+    link="$(timeout 5 "$IW" dev wlan0 link 2>/dev/null)"
     sta_connected=false; sta_bssid=""; sta_signal=""
     if printf '%s\n' "$link" | grep -q '^Connected to'; then
         sta_connected=true
         sta_bssid="$(printf '%s\n' "$link" | sed -n 's/^Connected to \([0-9a-fA-F:]*\).*/\1/p' | head -1)"
         [ -n "$ssid" ] || ssid="$(printf '%s\n' "$link" | sed -n 's/^[[:space:]]*SSID: //p' | head -1)"
-        [ -n "$freq" ] || freq="$(printf '%s\n' "$link" | sed -n 's/^[[:space:]]*freq: //p' | head -1)"
+        [ -n "$freq" ] || freq="$(printf '%s\n' "$link" | sed -n 's/^[[:space:]]*freq: \([0-9.]*\).*/\1/p' | head -1)"
+        [ -n "$channel" ] || channel="$(printf '%s\n' "$link" | sed -n 's/.*channel \([0-9]*\).*/\1/p' | head -1)"
         sta_signal="$(printf '%s\n' "$link" | sed -n 's/^[[:space:]]*signal: \([-0-9]*\).*/\1/p' | head -1)"
-        if [ -z "$channel" ] && [ -n "$freq" ]; then
-            channel=$(( (freq - 2407) / 5 ))
-            [ "$freq" = 2484 ] && channel=14
-        fi
     fi
     sta_ip="$("$IP" -4 addr show dev wlan0 2>/dev/null | \
         sed -n 's/.*inet \([0-9.]*\)\/.*/\1/p' | head -1)"
 
+    # Effective mode from the radio itself, not only the config:
+    # type AP = AP, type managed = client. Connected evidence
+    # for the client: iw link, or managed+SSID+DHCP address, or
+    # managed+saved SSID with wpa_supplicant still running.
+    case "$type" in
+        AP) mode=ap ;;
+        managed) mode=sta ;;
+        *) mode="$config_mode" ;;
+    esac
+    if [ "$mode" = sta ] && [ "$sta_connected" != true ]; then
+        wpa_pid="$(cat "$ROOT/tmp/dzawrt-wpa.pid" 2>/dev/null)"
+        if [ "$type" = managed ] && [ -n "$ssid" ] && [ -n "$sta_ip" ]; then
+            sta_connected=true
+        elif [ "$type" = managed ] && [ -n "$sta_ssid" ] && \
+             [ "$ssid" = "$sta_ssid" ] && [ -n "$wpa_pid" ] && \
+             kill -0 "$wpa_pid" 2>/dev/null; then
+            sta_connected=true
+        fi
+    fi
+    if [ "$mode" = sta ]; then
+        [ -n "$ssid" ] || ssid="$sta_ssid"
+        [ -n "$sta_bssid" ] && bssid="$sta_bssid"
+        [ -n "$channel" ] || channel="$sta_channel"
+    elif [ "$mode" = ap ]; then
+        [ -n "$ssid" ] || ssid="$ap_ssid"
+    fi
+    # Freq may be MHz (2437) or GHz (2.437) depending on iw.
+    case "$freq" in
+        *.*) freq="$(printf '%s' "$freq" | awk '{ printf "%d", $1 * 1000 }')" ;;
+    esac
+    if [ -z "$channel" ] && [ -n "$freq" ]; then
+        case "$freq" in ''|*[!0-9]*) ;; *)
+            if [ "$freq" = 2484 ]; then channel=14
+            elif [ "$freq" -ge 2412 ] && [ "$freq" -le 2472 ]; then
+                channel=$(( (freq - 2407) / 5 ))
+            fi ;;
+        esac
+    fi
+
+    # Clients only exist in AP mode. In client mode station dump
+    # would report the upstream AP, and a stale hostapd control
+    # socket must not be queried at all.
+    stations=""
+    if [ "$type" = "AP" ]; then
+        stations="$(timeout 5 "$IW" dev wlan0 station dump 2>/dev/null | awk '
+            /^Station / { if (mac != "") print mac, sig; mac=$2; sig="" }
+            /signal:/ { sig=$2 }
+            END { if (mac != "") print mac, sig }
+        ')"
+        if [ -z "$stations" ] && { [ -S "$CTRL/wlan0" ] || [ -e "$CTRL/wlan0" ]; }; then
+            stations="$(timeout 3 "$HOSTAPD_CLI" -p "$CTRL" -i wlan0 all_sta 2>/dev/null | \
+                grep -E '^([0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}$' | \
+                awk '{ print $1, "" }')"
+        fi
+        if [ -z "$channel" ]; then
+            if [ -S "$CTRL/wlan0" ] || [ -e "$CTRL/wlan0" ]; then
+                channel="$(timeout 3 "$HOSTAPD_CLI" -p "$CTRL" -i wlan0 status 2>/dev/null | \
+                    sed -n 's/^channel=//p' | head -1)"
+            fi
+            [ -n "$channel" ] || channel="$ap_channel"
+        fi
+    fi
+    clients=0
+    [ -n "$stations" ] && clients="$(printf '%s\n' "$stations" | wc -l | tr -d ' ')"
+
     active=false
-    if [ "$type" = "AP" ] && [ -n "$ssid" ]; then active=true; fi
-    if [ "$sta_connected" = true ]; then active=true; fi
+    if [ "$mode" = ap ] && [ "$type" = "AP" ] && [ -n "$ssid" ]; then active=true; fi
+    if [ "$mode" = sta ] && [ "$sta_connected" = true ]; then active=true; fi
     # Manually disabled WiFi is never reported active.
     [ "$enabled" = 0 ] && active=false
 
@@ -184,44 +234,84 @@ status() {
             "$(json_escape "$ip")" "$(json_escape "$sig")"
         first=0
     done
-    printf '],"sta":{"connected":%s,"bssid":"%s","ssid":"%s","signal":"%s","ip":"%s"},' \
+    printf '],"sta":{"connected":%s,"bssid":"%s","ssid":"%s","signal":"%s","ip":"%s","channel":"%s","interface":"%s"},' \
         "$sta_connected" "$(json_escape "$sta_bssid")" \
         "$(json_escape "$([ "$mode" = sta ] && echo "$ssid" || echo "$sta_ssid")")" \
-        "$(json_escape "$sta_signal")" "$(json_escape "$sta_ip")"
-    printf '"config":{"enabled":%s,"mode":"%s","ap_ssid":"%s","ap_channel":"%s","ap_encryption":"%s","ap_has_key":%s,"sta_ssid":"%s","sta_encryption":"%s","sta_has_key":%s}}\n' \
+        "$(json_escape "$sta_signal")" "$(json_escape "$sta_ip")" \
+        "$(json_escape "$([ "$mode" = sta ] && echo "$channel" || echo "$sta_channel")")" \
+        "$(json_escape "$sta_interface")"
+    printf '"config":{"enabled":%s,"mode":"%s","ap_ssid":"%s","ap_channel":"%s","ap_encryption":"%s","ap_has_key":%s,"sta_ssid":"%s","sta_encryption":"%s","sta_has_key":%s,"sta_channel":"%s","sta_interface":"%s"}}\n' \
         "$([ "$enabled" = 1 ] && echo true || echo false)" \
-        "$(json_escape "$mode")" "$(json_escape "$ap_ssid")" \
+        "$(json_escape "$config_mode")" "$(json_escape "$ap_ssid")" \
         "$(json_escape "$ap_channel")" "$(json_escape "$ap_encryption")" \
         "$([ -n "$ap_key" ] && echo true || echo false)" \
         "$(json_escape "$sta_ssid")" "$(json_escape "$sta_encryption")" \
-        "$([ -n "$sta_key" ] && echo true || echo false)"
+        "$([ -n "$sta_key" ] && echo true || echo false)" \
+        "$(json_escape "$sta_channel")" "$(json_escape "$sta_interface")"
 }
 
 scan() {
-    # Parse iw scan: BSS, freq, signal, SSID, RSN/WPA presence.
+    # Parse iw scan: BSS, freq/channel, signal, SSID, security.
+    # Vendor iw may omit the freq line (channel "-" in LuCI) but
+    # still report "DS Parameter set: channel N"; freq may also
+    # be GHz. Encryption from RSN/WPA sections + AKM suites:
+    # WPA only, WPA2 only, WPA/WPA2 mixed, SAE, WPA2/WPA3
+    # transition, WEP (Privacy without RSN/WPA), open.
     out="$(timeout 20 "$IW" dev wlan0 scan 2>/dev/null)"
     printf '{"networks":['
     printf '%s\n' "$out" | awk '
-        function flush() {
-            if (ssid != "") printf "%s\t%s\t%s\t%s\t%s\n", ssid, freq, sig, enc, bssid
-            ssid=""; freq=""; sig=""; enc="none"; bssid=""
+        function flush(    enc) {
+            if (ssid != "") {
+                if (sae && psk) enc="sae-mixed"
+                else if (sae) enc="sae"
+                else if (rsn && wpa) enc="psk-mixed"
+                else if (rsn) enc="psk2"
+                else if (wpa) enc="psk"
+                else if (privacy) enc="wep"
+                else enc="none"
+                printf "%s\t%s\t%s\t%s\t%s\t%s\n", ssid, (freq==""?"-":freq), (sig==""?"-":sig), enc, bssid, (chan==""?"-":chan)
+            }
+            ssid=""; freq=""; sig=""; bssid=""; chan=""
+            rsn=0; wpa=0; sae=0; psk=0; privacy=0
         }
         /^BSS / { flush(); bssid=$2; sub(/\(.*/, "", bssid) }
-        /freq:/ { freq=$2 }
+        /^[[:space:]]*freq:/ { freq=$2 }
+        /DS Parameter set: channel/ { chan=$NF }
+        /primary channel:/ { chan=$NF }
+        /^[[:space:]]*channel:/ { chan=$2 }
         /signal:/ { sig=$2 }
         /SSID:/ { sub(/^[[:space:]]*SSID: /, ""); ssid=$0 }
-        /RSN:|WPA:/ { enc="psk2" }
+        /^[[:space:]]*RSN:/ { rsn=1 }
+        /^[[:space:]]*WPA:/ { wpa=1 }
+        /Authentication suites:/ {
+            if ($0 ~ /SAE/) sae=1
+            if ($0 ~ /PSK/) psk=1
+        }
+        /capability:.*Privacy/ { privacy=1 }
         END { flush() }
     ' | sort -t "$(printf '\t')" -k3 -nr | head -30 | \
-    while IFS="$(printf '\t')" read -r ssid freq sig enc bssid; do
+    while IFS="$(printf '\t')" read -r ssid freq sig enc bssid ch; do
         [ -n "$ssid" ] || continue
-        ch=""
-        case "$freq" in ''|*[!0-9]*) ;; *)
-            ch=$(( (freq - 2407) / 5 )); [ "$freq" = 2484 ] && ch=14 ;;
+        [ "$freq" = "-" ] && freq=""
+        [ "$sig" = "-" ] && sig=""
+        [ "$ch" = "-" ] && ch=""
+        case "$freq" in
+            *.*) freq="$(printf '%s' "$freq" | awk '{ printf "%d", $1 * 1000 }')" ;;
         esac
+        if [ -z "$ch" ]; then
+            case "$freq" in ''|*[!0-9]*) ;; *)
+                if [ "$freq" = 2484 ]; then ch=14
+                elif [ "$freq" -ge 2412 ] && [ "$freq" -le 2472 ]; then
+                    ch=$(( (freq - 2407) / 5 ))
+                elif [ "$freq" -ge 5000 ] && [ "$freq" -lt 6000 ]; then
+                    ch=$(( (freq - 5000) / 5 ))
+                fi ;;
+            esac
+        fi
         printf '%s{"ssid":"%s","channel":"%s","freq":"%s","signal":"%s","encryption":"%s","bssid":"%s"}' \
             "$([ -z "$done_first" ] || echo ,)" \
-            "$(json_escape "$ssid")" "$ch" "$(json_escape "$freq")" \
+            "$(json_escape "$ssid")" "$(json_escape "$ch")" \
+            "$(json_escape "$freq")" \
             "$(json_escape "$sig")" "$enc" "$(json_escape "$bssid")"
         done_first=1
     done
@@ -243,13 +333,62 @@ valid_ssid() {
 '*) return 1 ;; esac
     return 0
 }
+valid_encryption() {
+    case "$1" in
+        none|wep|psk|psk2|psk-mixed|sae|sae-mixed) return 0 ;;
+        *) return 1 ;;
+    esac
+}
 valid_key() {
     # $1 encryption, $2 key
     [ "$1" = "none" ] && return 0
-    [ "${#2}" -ge 8 ] && [ "${#2}" -le 63 ] || return 1
     case "$2" in *'"'*|*'\'*|*'
 '*) return 1 ;; esac
+    if [ "$1" = "wep" ]; then
+        case "${#2}" in 5|13) return 0 ;; 10|26)
+            case "$2" in *[!0-9a-fA-F]*) return 1 ;; *) return 0 ;; esac ;;
+            *) return 1 ;;
+        esac
+    fi
+    [ "${#2}" -ge 8 ] && [ "${#2}" -le 63 ] || return 1
     return 0
+}
+# WPA3-SAE needs hostapd/wpa_supplicant SAE support and a driver
+# that advertises it; reject clearly instead of hanging/failing
+# silently on the 8189fs vendor driver.
+sae_supported() {
+    # $1 = ap|sta
+    timeout 5 "$IW" phy 2>/dev/null | grep -qi 'SAE' && return 0
+    bin="$HOSTAPD_BIN"; [ "$1" = sta ] && bin="$WPA_BIN"
+    [ -f "$bin" ] && grep -a -q 'sae_password' "$bin" 2>/dev/null && return 0
+    return 1
+}
+check_encryption() {
+    # $1 = ap|sta, $2 = encryption
+    valid_encryption "$2" || err "Enkripsi tidak dikenal: $2"
+    case "$2" in
+        sae|sae-mixed)
+            sae_supported "$1" || err "WPA3-SAE tidak didukung hostapd/wpa_supplicant atau driver WiFi di perangkat ini; pilih WPA2-PSK atau WPA/WPA2 campuran" ;;
+    esac
+}
+# UCI interface name for client mode (stock Join Network style):
+# letter first, then letters/digits/underscore, max 15 chars.
+valid_interface() {
+    [ -n "$1" ] && [ "${#1}" -le 15 ] || return 1
+    case "$1" in
+        [!A-Za-z]*|*[!A-Za-z0-9_]*) return 1 ;;
+        lan|loopback) return 1 ;;
+    esac
+    return 0
+}
+check_interface_free() {
+    # Reject a name already used by another UCI interface/device,
+    # unless it is our own wlan0 client interface.
+    existing="$("$UCI" -q get "network.$1" 2>/dev/null)" || return 0
+    [ -n "$existing" ] || return 0
+    dev="$("$UCI" -q get "network.$1.device" 2>/dev/null)"
+    [ "$dev" = "wlan0" ] && return 0
+    err "Nama interface $1 sudah dipakai interface lain; pilih nama lain (mis. wwan)"
 }
 err() { printf '{"error":"%s"}\n' "$(json_escape "$1")"; exit 1; }
 
@@ -262,10 +401,10 @@ set_ap() {
     valid_ssid "$new_ssid" || err "SSID tidak valid (1-32 karakter)"
     case "$new_channel" in ''|*[!0-9]*) err "Channel tidak valid" ;; esac
     [ "$new_channel" -ge 1 ] && [ "$new_channel" -le 13 ] || err "Channel harus 1-13"
-    case "$new_enc" in none|psk2) ;; *) err "Enkripsi harus none atau psk2" ;; esac
-    # Empty key on psk2 keeps the stored key.
-    [ "$new_enc" = "psk2" ] && [ -z "$new_key" ] && new_key="$ap_key"
-    valid_key "$new_enc" "$new_key" || err "Password WPA2 harus 8-63 karakter"
+    check_encryption ap "$new_enc"
+    # Empty key keeps the stored key.
+    [ "$new_enc" != "none" ] && [ -z "$new_key" ] && new_key="$ap_key"
+    valid_key "$new_enc" "$new_key" || err "Password tidak valid (WPA/WPA2/WPA3 8-63 karakter, WEP 5/13 karakter atau 10/26 hex)"
     ap_ssid="$new_ssid"; ap_channel="$new_channel"
     ap_encryption="$new_enc"; ap_key="$new_key"
     [ "$new_enc" = "none" ] && ap_key=""
@@ -279,17 +418,28 @@ set_sta() {
     new_ssid="$(get_str ssid)"
     new_enc="$(get_str encryption)"
     new_key="$(get_str key)"
+    new_iface="$(get_str interface)"
+    new_channel="$(get_str channel)"
+    [ -n "$new_iface" ] || new_iface="${sta_interface:-wwan}"
     valid_ssid "$new_ssid" || err "SSID tidak valid (1-32 karakter)"
-    case "$new_enc" in none|psk2) ;; *) err "Enkripsi harus none atau psk2" ;; esac
-    [ "$new_enc" = "psk2" ] && [ -z "$new_key" ] && [ "$new_ssid" = "$sta_ssid" ] && new_key="$sta_key"
-    valid_key "$new_enc" "$new_key" || err "Password WPA2 harus 8-63 karakter"
+    check_encryption sta "$new_enc"
+    valid_interface "$new_iface" || err "Nama interface tidak valid (awali huruf, huruf/angka/underscore, maks 15, bukan lan/loopback)"
+    check_interface_free "$new_iface"
+    case "$new_channel" in
+        ''|0) new_channel="" ;;
+        *[!0-9]*) err "Channel tujuan tidak valid" ;;
+        *) [ "$new_channel" -ge 1 ] && [ "$new_channel" -le 13 ] || err "Channel tujuan harus 1-13" ;;
+    esac
+    [ "$new_enc" != "none" ] && [ -z "$new_key" ] && [ "$new_ssid" = "$sta_ssid" ] && new_key="$sta_key"
+    valid_key "$new_enc" "$new_key" || err "Password tidak valid (WPA/WPA2/WPA3 8-63 karakter, WEP 5/13 karakter atau 10/26 hex)"
     sta_ssid="$new_ssid"; sta_encryption="$new_enc"; sta_key="$new_key"
+    sta_interface="$new_iface"; sta_channel="$new_channel"
     [ "$new_enc" = "none" ] && sta_key=""
     enabled=1; mode=sta
     # Fresh attempt: clear anti-lockout markers for this try.
     rm -f "$ROOT/etc/dzawrt-wifi-sta-dicoba" "$ROOT/etc/dzawrt-wifi-sta-stabil" 2>/dev/null || true
     save_conf; apply_bg
-    echo '{"ok":true,"mode":"sta"}'
+    printf '{"ok":true,"mode":"sta","interface":"%s"}\n' "$(json_escape "$sta_interface")"
 }
 
 set_mode() {
@@ -327,7 +477,7 @@ set_enabled() {
 
 case "$1" in
     list)
-        echo '{"status":{},"scan":{},"set_ap":{"ssid":"str","channel":"int","encryption":"str","key":"str"},"set_sta":{"ssid":"str","encryption":"str","key":"str"},"set_mode":{"mode":"str"},"set_enabled":{"enabled":"bool"}}'
+        echo '{"status":{},"scan":{},"set_ap":{"ssid":"str","channel":"int","encryption":"str","key":"str"},"set_sta":{"ssid":"str","encryption":"str","key":"str","interface":"str","channel":"int"},"set_mode":{"mode":"str"},"set_enabled":{"enabled":"bool"}}'
         ;;
     call)
         case "$2" in

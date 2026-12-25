@@ -25,6 +25,7 @@ IP="${DZAWRT_IP_BIN:-ip}"
 IW="${DZAWRT_IW_BIN:-iw}"
 UDHCPC="${DZAWRT_UDHCPC_BIN:-udhcpc}"
 IPTABLES="${DZAWRT_IPTABLES_BIN:-iptables}"
+UCI="${DZAWRT_UCI_BIN:-uci}"
 CONF="$ROOT/etc/dzawrt/wifi.conf"
 CONF_BAK="$ROOT/etc/dzawrt/wifi.conf.bak"
 HOSTAPD_RUN="$ROOT/tmp/dzawrt-hostapd.conf"
@@ -44,15 +45,20 @@ log() {
 
 # Defaults = proven K6 AP. Config file overrides.
 enabled=1; mode=ap; ap_ssid=DzaWrt; ap_channel=6; ap_encryption=none; ap_key=
-sta_ssid=; sta_encryption=none; sta_key=
+sta_ssid=; sta_encryption=none; sta_key=; sta_channel=; sta_interface=wwan
 load_conf() {
     enabled=1; mode=ap; ap_ssid=DzaWrt; ap_channel=6; ap_encryption=none; ap_key=
-    sta_ssid=; sta_encryption=none; sta_key=
+    sta_ssid=; sta_encryption=none; sta_key=; sta_channel=; sta_interface=wwan
     [ -f "$CONF" ] && . "$CONF"
     case "$ap_channel" in ''|*[!0-9]*) ap_channel=6 ;; esac
     [ "$ap_channel" -ge 1 ] && [ "$ap_channel" -le 13 ] || ap_channel=6
     [ -n "$ap_ssid" ] || ap_ssid=DzaWrt
     case "$enabled" in 0) ;; *) enabled=1 ;; esac
+    case "$sta_channel" in ''|*[!0-9]*) sta_channel= ;; esac
+    case "$sta_interface" in
+        ''|[!A-Za-z]*|*[!A-Za-z0-9_]*|lan|loopback) sta_interface=wwan ;;
+    esac
+    [ "${#sta_interface}" -le 15 ] || sta_interface=wwan
 }
 
 save_conf() {
@@ -69,6 +75,8 @@ save_conf() {
         echo "sta_ssid='$(esc "$sta_ssid")'"
         echo "sta_encryption='$(esc "$sta_encryption")'"
         echo "sta_key='$(esc "$sta_key")'"
+        echo "sta_channel='$(esc "$sta_channel")'"
+        echo "sta_interface='$(esc "$sta_interface")'"
     } > "$CONF.tmp" && mv "$CONF.tmp" "$CONF"
     chmod 600 "$CONF" 2>/dev/null || true
     sync 2>/dev/null || true
@@ -76,6 +84,93 @@ save_conf() {
 
 pid_alive() { [ -n "$1" ] && kill -0 "$1" 2>/dev/null; }
 read_pid() { cat "$1" 2>/dev/null; }
+
+
+# Client UCI interface (stock Join Network style): proto dhcp on
+# device wlan0 so it shows in LuCI Interfaces and joins the wan
+# firewall zone for NAT/routing. No wifi-iface is created, so
+# netifd never configures the radio; wpa_supplicant directly
+# still does the association. The created name is tracked in a
+# marker so AP/disable/fallback can remove it cleanly even if
+# the user later picks a different name.
+STA_IFACE_MARKER="$ROOT/etc/dzawrt-wifi-sta-interface"
+valid_iface_name() {
+    [ -n "$1" ] && [ "${#1}" -le 15 ] || return 1
+    case "$1" in [!A-Za-z]*|*[!A-Za-z0-9_]*|lan|loopback) return 1 ;; esac
+    return 0
+}
+create_sta_interface() {
+    valid_iface_name "$sta_interface" || sta_interface=wwan
+    existing="$("$UCI" -q get "network.$sta_interface" 2>/dev/null)"
+    if [ -n "$existing" ]; then
+        dev="$("$UCI" -q get "network.$sta_interface.device" 2>/dev/null)"
+        if [ "$dev" != "wlan0" ]; then
+            log "UCI interface $sta_interface already used by device $dev, not touching it; DHCP via udhcpc"
+            return 1
+        fi
+    fi
+    "$UCI" -q batch <<EOF 2>>"$LOG"
+set network.$sta_interface=interface
+set network.$sta_interface.proto='dhcp'
+set network.$sta_interface.device='wlan0'
+set network.$sta_interface.disabled='0'
+commit network
+EOF
+    [ "$?" = 0 ] || { log "creating UCI interface $sta_interface failed; DHCP via udhcpc"; return 1; }
+    # Join the wan firewall zone (forwarding/NAT) when present.
+    zone=0
+    while [ "$zone" -lt 8 ]; do
+        zname="$("$UCI" -q get "firewall.@zone[$zone].name" 2>/dev/null)" || break
+        [ -n "$zname" ] || break
+        if [ "$zname" = "wan" ]; then
+            "$UCI" -q add_list "firewall.@zone[$zone].network=$sta_interface" 2>>"$LOG" || true
+            "$UCI" -q commit firewall 2>>"$LOG" || true
+            break
+        fi
+        zone=$((zone + 1))
+    done
+    echo "$sta_interface" > "$STA_IFACE_MARKER" 2>/dev/null || true
+    sync 2>/dev/null || true
+    log "UCI client interface $sta_interface created (proto dhcp, device wlan0, no wifi-iface)"
+    if [ -z "$ROOT" ]; then
+        ifup "$sta_interface" >> "$LOG" 2>&1 || true
+        /etc/init.d/firewall reload >> "$LOG" 2>&1 || true
+    fi
+    return 0
+}
+remove_sta_interface() {
+    names=""
+    [ -f "$STA_IFACE_MARKER" ] && names="$(cat "$STA_IFACE_MARKER" 2>/dev/null)"
+    case " $names " in *" $sta_interface "*) ;; *) names="$names $sta_interface" ;; esac
+    removed=0
+    for name in $names; do
+        valid_iface_name "$name" || continue
+        dev="$("$UCI" -q get "network.$name.device" 2>/dev/null)"
+        # Only remove our own wlan0 client interface.
+        [ "$dev" = "wlan0" ] || continue
+        [ -z "$ROOT" ] && ifdown "$name" >> "$LOG" 2>&1 || true
+        zone=0
+        while [ "$zone" -lt 8 ]; do
+            zname="$("$UCI" -q get "firewall.@zone[$zone].name" 2>/dev/null)" || break
+            [ -n "$zname" ] || break
+            if [ "$zname" = "wan" ]; then
+                "$UCI" -q del_list "firewall.@zone[$zone].network=$name" 2>>"$LOG" || true
+                break
+            fi
+            zone=$((zone + 1))
+        done
+        "$UCI" -q delete "network.$name" 2>>"$LOG" || true
+        removed=1
+        log "UCI client interface $name removed"
+    done
+    if [ "$removed" = 1 ]; then
+        "$UCI" -q commit network 2>>"$LOG" || true
+        "$UCI" -q commit firewall 2>>"$LOG" || true
+        [ -z "$ROOT" ] && /etc/init.d/firewall reload >> "$LOG" 2>&1 || true
+    fi
+    rm -f "$STA_IFACE_MARKER" 2>/dev/null || true
+    sync 2>/dev/null || true
+}
 
 stop_all() {
     for pf in "$HOSTAPD_PID" "$WPA_PID" "$DHCP_PID"; do
@@ -102,6 +197,7 @@ radio_down() {
 disable_wifi() {
     enabled=0; save_conf
     stop_all
+    remove_sta_interface
     radio_down
     log "WiFi disabled manually (mode=$mode kept, stays off after reboot)"
 }
@@ -146,25 +242,66 @@ gen_hostapd_conf() {
         echo "auth_algs=1"
         echo "wmm_enabled=0"
         echo "ieee80211n=0"
-        echo "ieee80211w=0"
+        case "$ap_encryption" in
+            sae) echo "ieee80211w=2" ;;
+            sae-mixed) echo "ieee80211w=1" ;;
+            *) echo "ieee80211w=0" ;;
+        esac
         echo "ignore_broadcast_ssid=0"
         echo "beacon_int=100"
         echo "dtim_period=2"
         echo "max_num_sta=8"
         echo "ap_isolate=0"
-        if [ "$ap_encryption" = "psk2" ] && [ -n "$ap_key" ]; then
-            echo "wpa=2"
-            echo "wpa_key_mgmt=WPA-PSK"
-            echo "rsn_pairwise=CCMP"
-            echo "wpa_passphrase=$ap_key"
-        else
-            echo "wpa=0"
-        fi
+        case "$ap_encryption" in
+            wep)
+                echo "wpa=0"
+                echo "auth_algs=1"
+                echo "wep_default_key=0"
+                echo "wep_key0=\"$ap_key\""
+                ;;
+            psk)
+                echo "wpa=1"
+                echo "wpa_key_mgmt=WPA-PSK"
+                echo "wpa_pairwise=TKIP"
+                echo "wpa_passphrase=$ap_key"
+                ;;
+            psk2)
+                echo "wpa=2"
+                echo "wpa_key_mgmt=WPA-PSK"
+                echo "rsn_pairwise=CCMP"
+                echo "wpa_passphrase=$ap_key"
+                ;;
+            psk-mixed)
+                echo "wpa=3"
+                echo "wpa_key_mgmt=WPA-PSK"
+                echo "wpa_pairwise=TKIP"
+                echo "rsn_pairwise=CCMP"
+                echo "wpa_passphrase=$ap_key"
+                ;;
+            sae)
+                echo "wpa=2"
+                echo "wpa_key_mgmt=SAE"
+                echo "rsn_pairwise=CCMP"
+                echo "sae_password=$ap_key"
+                ;;
+            sae-mixed)
+                echo "wpa=2"
+                echo "wpa_key_mgmt=WPA-PSK SAE"
+                echo "rsn_pairwise=CCMP"
+                echo "wpa_passphrase=$ap_key"
+                echo "sae_password=$ap_key"
+                ;;
+            *)
+                echo "wpa=0"
+                ;;
+        esac
         echo "ctrl_interface=/var/run/hostapd-dzawrt"
     } > "$HOSTAPD_RUN"
 }
 
 start_ap() {
+    # AP mode has no client UCI interface.
+    remove_sta_interface
     # Already running (repeated hotplug): do not start twice.
     if pid_alive "$(read_pid "$HOSTAPD_PID")"; then
         log "hostapd already running, skipping"
@@ -244,12 +381,51 @@ gen_wpa_conf() {
         echo "country=ID"
         echo "network={"
         echo "    ssid=\"$sta_ssid\""
-        if [ "$sta_encryption" = "psk2" ] && [ -n "$sta_key" ]; then
-            echo "    key_mgmt=WPA-PSK"
-            echo "    psk=\"$sta_key\""
-        else
-            echo "    key_mgmt=NONE"
-        fi
+        case "$sta_encryption" in
+            wep)
+                echo "    key_mgmt=NONE"
+                echo "    wep_key0=\"$sta_key\""
+                echo "    wep_tx_keyidx=0"
+                ;;
+            psk)
+                echo "    key_mgmt=WPA-PSK"
+                echo "    proto=WPA"
+                echo "    pairwise=TKIP CCMP"
+                echo "    group=TKIP CCMP"
+                echo "    psk=\"$sta_key\""
+                ;;
+            psk2)
+                echo "    key_mgmt=WPA-PSK"
+                echo "    proto=RSN"
+                echo "    pairwise=CCMP"
+                echo "    psk=\"$sta_key\""
+                ;;
+            psk-mixed)
+                echo "    key_mgmt=WPA-PSK"
+                echo "    proto=WPA RSN"
+                echo "    pairwise=TKIP CCMP"
+                echo "    group=TKIP CCMP"
+                echo "    psk=\"$sta_key\""
+                ;;
+            sae)
+                echo "    key_mgmt=SAE"
+                echo "    ieee80211w=2"
+                echo "    sae_password=\"$sta_key\""
+                ;;
+            sae-mixed)
+                echo "    key_mgmt=WPA-PSK SAE"
+                echo "    ieee80211w=1"
+                echo "    psk=\"$sta_key\""
+                echo "    sae_password=\"$sta_key\""
+                ;;
+            *)
+                echo "    key_mgmt=NONE"
+                ;;
+        esac
+        case "$sta_channel" in
+            ''|*[!0-9]*) ;;
+            *) echo "    freq_list=$((2407 + sta_channel * 5))" ;;
+        esac
         echo "    scan_ssid=1"
         echo "}"
     } > "$WPA_RUN"
@@ -288,17 +464,24 @@ start_sta() {
     timeout 10 "$IW" dev wlan0 set type managed >> "$LOG" 2>&1 || \
         log "iw set type managed failed (continuing)"
     "$IP" link set wlan0 up >> "$LOG" 2>&1 || log "ip link set wlan0 up failed"
-    log "starting wpa_supplicant directly on wlan0 (bypassing netifd), ssid=$sta_ssid"
+    # UCI client interface first (netifd DHCP on wlan0, no
+    # wifi-iface); wpa_supplicant still associates directly.
+    iface_ok=0
+    create_sta_interface && iface_ok=1
+    log "starting wpa_supplicant directly on wlan0 (bypassing netifd), ssid=$sta_ssid interface=$sta_interface"
     "$WPA" -B -i wlan0 -D nl80211 -c "$WPA_RUN" -P "$WPA_PID" >> "$LOG" 2>&1
     if [ "$?" != 0 ]; then
         log "wpa_supplicant failed to start, falling back to AP"
         rm -f "$ROOT/etc/dzawrt-wifi-sta-dicoba" 2>/dev/null || true
         mode=ap; save_conf; stop_all; start_ap; return 0
     fi
-    # DHCP client on wlan0 (busybox udhcpc, not netifd).
-    "$UDHCPC" -i wlan0 -p "$DHCP_PID" -b -t 10 -T 3 \
-        -s /usr/share/udhcpc/default.script >> "$LOG" 2>&1 || \
-        log "udhcpc start failed"
+    # DHCP: netifd owns it via the UCI interface; busybox
+    # udhcpc only as fallback when interface creation failed.
+    if [ "$iface_ok" != 1 ]; then
+        "$UDHCPC" -i wlan0 -p "$DHCP_PID" -b -t 10 -T 3 \
+            -s /usr/share/udhcpc/default.script >> "$LOG" 2>&1 || \
+            log "udhcpc start failed"
+    fi
     # NAT for LAN clients behind the station uplink (WISP style).
     echo 1 > "$ROOT/proc/sys/net/ipv4/ip_forward" 2>/dev/null || true
     "$IPTABLES" -t nat -C POSTROUTING -o wlan0 -j MASQUERADE 2>/dev/null || \

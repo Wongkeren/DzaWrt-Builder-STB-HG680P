@@ -23,7 +23,7 @@ const callSetAp = rpc.declare({
 const callSetSta = rpc.declare({
 	object: 'dzawrt-wifi',
 	method: 'set_sta',
-	params: [ 'ssid', 'encryption', 'key' ],
+	params: [ 'ssid', 'encryption', 'key', 'interface', 'channel' ],
 	expect: { }
 });
 const callSetMode = rpc.declare({
@@ -86,6 +86,7 @@ const DZ_CSS = `
 .dz-btn:active { transform: translateY(3px);
   box-shadow: 0 1px 0 #0d47a1, 0 3px 8px rgba(25,118,210,.4) !important; }
 .dz-btn:disabled { opacity: .55; cursor: wait; transform: none; }
+.dz-btn.dz-eye { padding: 6px 12px !important; white-space: nowrap; }
 .dz-btn.green { background: linear-gradient(180deg,#66bb6a,#2e7d32) !important;
   box-shadow: 0 4px 0 #1b5e20, 0 7px 14px rgba(46,125,50,.4) !important; }
 .dz-btn.green:hover { box-shadow: 0 6px 0 #1b5e20, 0 10px 18px rgba(46,125,50,.45) !important; }
@@ -117,6 +118,23 @@ function field(label, input) {
 	]);
 }
 
+// Password input with a show/hide (eye) toggle button.
+function passwordField(input) {
+	const toggle = E('button', { 'class': 'btn dz-btn dz-eye',
+		'type': 'button', 'aria-label': _('Lihat password'),
+		'title': _('Lihat/sembunyikan password') }, _('Lihat'));
+	toggle.addEventListener('click', () => {
+		const show = input.type === 'password';
+		input.type = show ? 'text' : 'password';
+		toggle.textContent = show ? _('Sembunyi') : _('Lihat');
+		toggle.setAttribute('aria-label',
+			show ? _('Sembunyikan password') : _('Lihat password'));
+		input.focus();
+	});
+	return E('div', { 'style': 'display:flex;gap:8px;align-items:center' },
+		[ input, toggle ]);
+}
+
 return view.extend({
 	handleSaveApply: null,
 	handleSave: null,
@@ -129,6 +147,24 @@ return view.extend({
 	render(status) {
 		status = status || {};
 		const cfg = status.config || {};
+
+		const ENC_OPTIONS = [
+			[ 'none', _('Terbuka (tanpa password)') ],
+			[ 'psk', 'WPA-PSK' ],
+			[ 'psk2', 'WPA2-PSK' ],
+			[ 'psk-mixed', _('WPA/WPA2-PSK campuran') ],
+			[ 'sae', 'WPA3-SAE' ],
+			[ 'sae-mixed', _('WPA2/WPA3 campuran') ],
+			[ 'wep', 'WEP' ]
+		];
+		const encLabel = (v) => {
+			const hit = ENC_OPTIONS.filter((o) => o[0] === v)[0];
+			return hit ? hit[1] : (v || '-');
+		};
+		const encSelect = (current) => E('select',
+			{ 'class': 'cbi-input-select' },
+			ENC_OPTIONS.map((o) => E('option', { 'value': o[0],
+				'selected': (current || 'none') === o[0] ? '' : null }, o[1])));
 
 		let wifiEnabled = cfg.enabled !== false;
 		const toggleBtn = E('button', { 'class': 'btn dz-btn' });
@@ -171,8 +207,10 @@ return view.extend({
 			}
 			const modeText = s.mode === 'sta'
 				? _('Client') + (s.sta && s.sta.connected
-					? ' — ' + (s.sta.ssid || '-')
+					? ' — ' + (s.sta.ssid || s.ssid || '-')
 					: ' — ' + _('belum terhubung'))
+					+ (s.sta && s.sta.interface
+						? ' (' + s.sta.interface + ')' : '')
 				: 'AP';
 			statusHead.replaceChildren.apply(statusHead,
 				[ _('Status'), _('Mode'), _('SSID'), _('Channel'),
@@ -186,7 +224,7 @@ return view.extend({
 						s.active ? _('AKTIF') : _('NONAKTIF'))
 				]),
 				E('td', { 'class': 'td' }, modeText),
-				E('td', { 'class': 'td' }, s.ssid || '-'),
+				E('td', { 'class': 'td' }, s.ssid || (s.sta && s.sta.ssid) || '-'),
 				E('td', { 'class': 'td' }, s.channel || '-'),
 				E('td', { 'class': 'td' }, String(s.clients || 0))
 			];
@@ -217,14 +255,7 @@ return view.extend({
 			Array.from({ length: 13 }, (_, i) => String(i + 1)).map((ch) =>
 				E('option', { 'value': ch,
 					'selected': String(cfg.ap_channel || '6') === ch ? '' : null }, ch)));
-		const apEnc = E('select', { 'class': 'cbi-input-select' }, [
-			E('option', { 'value': 'none',
-				'selected': cfg.ap_encryption !== 'psk2' ? '' : null },
-				_('Terbuka (tanpa password)')),
-			E('option', { 'value': 'psk2',
-				'selected': cfg.ap_encryption === 'psk2' ? '' : null },
-				'WPA2-PSK')
-		]);
+		const apEnc = encSelect(cfg.ap_encryption);
 		const apKey = E('input', { 'type': 'password', 'class': 'cbi-input-password',
 			'placeholder': cfg.ap_has_key ? _('(password tersimpan, kosongkan bila tidak diganti)') : '' });
 
@@ -246,31 +277,67 @@ return view.extend({
 		// --- Client (station) settings ---
 		const staSsid = E('input', { 'type': 'text', 'class': 'cbi-input-text',
 			'maxlength': '32', 'value': cfg.sta_ssid || '' });
-		const staEnc = E('select', { 'class': 'cbi-input-select' }, [
-			E('option', { 'value': 'none',
-				'selected': cfg.sta_encryption !== 'psk2' ? '' : null },
-				_('Terbuka (tanpa password)')),
-			E('option', { 'value': 'psk2',
-				'selected': cfg.sta_encryption === 'psk2' ? '' : null },
-				'WPA2-PSK')
-		]);
+		const staEnc = encSelect(cfg.sta_encryption);
 		const staKey = E('input', { 'type': 'password', 'class': 'cbi-input-password',
 			'placeholder': cfg.sta_has_key ? _('(password tersimpan, kosongkan bila tidak diganti)') : '' });
 
+		const staIface = E('input', { 'type': 'text', 'class': 'cbi-input-text',
+			'maxlength': '15', 'value': cfg.sta_interface || 'wwan' });
+		const staChannel = E('input', { 'type': 'text', 'class': 'cbi-input-text',
+			'maxlength': '2', 'value': cfg.sta_channel || '',
+			'placeholder': _('otomatis') });
+
+		// Two-step flow like stock Join Network: pick SSID, fill
+		// password + interface name, review, then confirm.
+		const confirmBox = E('div', { 'class': 'cbi-map-descr',
+			'style': 'display:none' });
+		const confirmSta = E('button', { 'class': 'btn dz-btn green',
+			'style': 'display:none' }, _('Konfirmasi sambungkan'));
+		const cancelSta = E('button', { 'class': 'btn dz-btn orange',
+			'style': 'display:none' }, _('Batal'));
 		const connectSta = E('button', { 'class': 'btn dz-btn purple' },
 			_('Sambungkan sebagai client'));
 		connectSta.addEventListener('click', () => {
-			if (!confirm(_('Mode AP dimatikan dan STB menyambung sebagai client ke SSID tersebut. Bila gagal dalam 60 detik, STB otomatis kembali ke mode AP. Lanjut?')))
+			const iface = (staIface.value || '').trim();
+			if (!staSsid.value.trim()) {
+				ui.addNotification(null, E('p',
+					_('Pilih atau isi SSID tujuan dulu.')), 'error');
 				return;
-			connectSta.disabled = true;
-			callSetSta(staSsid.value, staEnc.value, staKey.value).then((r) => {
+			}
+			if (!/^[A-Za-z][A-Za-z0-9_]{0,14}$/.test(iface) ||
+			    iface === 'lan' || iface === 'loopback') {
+				ui.addNotification(null, E('p',
+					_('Nama interface tidak valid: awali huruf, huruf/angka/underscore, maks 15, bukan lan/loopback.')), 'error');
+				staIface.focus();
+				return;
+			}
+			confirmBox.textContent = _('Konfirmasi: mode AP dimatikan, STB menyambung sebagai client ke SSID "') +
+				staSsid.value + _('" (') + encLabel(staEnc.value) +
+				_(') dengan interface "') + iface +
+				_('" (proto dhcp, device wlan0). Bila gagal dalam 60 detik, STB otomatis kembali ke mode AP dan interface client dihapus.');
+			confirmBox.style.display = '';
+			confirmSta.style.display = '';
+			cancelSta.style.display = '';
+			connectSta.style.display = 'none';
+		});
+		cancelSta.addEventListener('click', () => {
+			confirmBox.style.display = 'none';
+			confirmSta.style.display = 'none';
+			cancelSta.style.display = 'none';
+			connectSta.style.display = '';
+		});
+		confirmSta.addEventListener('click', () => {
+			confirmSta.disabled = true;
+			callSetSta(staSsid.value, staEnc.value, staKey.value,
+				(staIface.value || 'wwan').trim(),
+				parseInt(staChannel.value, 10) || 0).then((r) => {
 				if (r && r.error)
 					ui.addNotification(null, E('p', r.error), 'error');
 				else
 					ui.addNotification(null, E('p',
 						_('Menyambung sebagai client... Bila gagal, AP DzaWrt menyala lagi otomatis.')), 'info');
 			}).catch((e) => ui.addNotification(null, E('p', String(e)), 'error'))
-			.finally(() => { connectSta.disabled = false; });
+			.finally(() => { confirmSta.disabled = false; });
 		});
 
 		const backAp = E('button', { 'class': 'btn dz-btn orange' },
@@ -294,7 +361,8 @@ return view.extend({
 							_('Pilih'));
 						pick.addEventListener('click', () => {
 							staSsid.value = n.ssid || '';
-							staEnc.value = n.encryption === 'psk2' ? 'psk2' : 'none';
+							staEnc.value = n.encryption || 'none';
+							staChannel.value = n.channel || '';
 							staKey.focus();
 						});
 						return E('tr', { 'class': 'tr' }, [
@@ -303,7 +371,7 @@ return view.extend({
 							E('td', { 'class': 'td' },
 								n.signal ? n.signal + ' dBm' : '-'),
 							E('td', { 'class': 'td' },
-								n.encryption === 'psk2' ? 'WPA2' : _('Terbuka')),
+								encLabel(n.encryption)),
 							E('td', { 'class': 'td' }, pick)
 						]);
 					}) : [ E('tr', { 'class': 'tr' }, [
@@ -346,7 +414,7 @@ return view.extend({
 				field(_('SSID'), apSsid),
 				field(_('Channel'), apChannel),
 				field(_('Enkripsi'), apEnc),
-				field(_('Password'), apKey),
+				field(_('Password'), passwordField(apKey)),
 				E('div', { 'class': 'cbi-page-actions' }, applyAp)
 			]),
 			card(_('Mode client (sambung ke WiFi lain)'), [
@@ -357,8 +425,12 @@ return view.extend({
 					scanBody),
 				field(_('SSID tujuan'), staSsid),
 				field(_('Enkripsi'), staEnc),
-				field(_('Password'), staKey),
-				E('div', { 'class': 'cbi-page-actions' }, [ connectSta, ' ', backAp ])
+				field(_('Password'), passwordField(staKey)),
+				field(_('Nama interface'), staIface),
+				field(_('Channel tujuan'), staChannel),
+				confirmBox,
+				E('div', { 'class': 'cbi-page-actions' },
+					[ connectSta, ' ', confirmSta, ' ', cancelSta, ' ', backAp ])
 			])
 		]);
 	}
