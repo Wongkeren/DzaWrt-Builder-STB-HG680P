@@ -152,10 +152,13 @@ jobs:
           cabang="${cabang%.y}"
           V="$(cat rootfs.tar.gz.version)"
           if [ '${{ inputs.wifi_internal }}' = 'true' ]; then
-            wifi_label='WiFi ON'; wifi_tag='wifi-on'
+            wifi_label='WIFI On'; wifi_tag='wifi-on'
           else
-            wifi_label='WiFi OFF'; wifi_tag='wifi-off'
+            wifi_label='WIFI Off'; wifi_tag='wifi-off'
           fi
           tag="hg680p-openwrt-$V-${{ inputs.sumber_kernel }}-${cabang}-$wifi_tag"
-          judul="HG680P OpenWrt $V ${{ inputs.sumber_kernel }} ${{ inputs.kernel }} $wifi_label"
+          img="$(ls dist/*.img.gz | head -n 1)"
+          kver="$(basename "$img" | sed -n 's/.*-k\([0-9][0-9.]*[0-9]\).*/\1/p')"
+          [ -n "$kver" ] || kver="$cabang"
+          judul="DzaWrt HG680P-OpenWrt $V-${{ inputs.sumber_kernel }} kernel $kver - $wifi_label"
           bash scripts/publish-latest.sh "$tag" "$judul" dist/notes.md "hg680p-openwrt-$V-${{ inputs.sumber_kernel }}-" dist/*.img.gz dist/*-rootfs.tar.gz dist/SHA256SUMS.txt

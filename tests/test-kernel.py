@@ -34,6 +34,18 @@ def notes(pilihan, kernel="6.12.y"):
         assert rootfs.is_file(), list((pathlib.Path(td) / "dist").iterdir())
         sums = (pathlib.Path(td) / "dist/SHA256SUMS.txt").read_text()
         assert rootfs.name in sums and ".img.gz" in sums, sums
+        # Nama asset image ikut WIFI On/Off sesuai centang, rootfs
+        # tetap tanpa label WiFi.
+        slug = ("wifi-off" if "wifi_internal=false" in pilihan
+                else "wifi-on")
+        lawan = "wifi-on" if slug == "wifi-off" else "wifi-off"
+        gambar = [p.name for p in
+                  (pathlib.Path(td) / "dist").glob("*.img.gz")]
+        assert len(gambar) == 1, gambar
+        assert gambar[0].endswith(f"-{slug}.img.gz"), gambar
+        assert gambar[0] in sums and f"-{lawan}.img.gz" not in sums, sums
+        assert "wifi-on" not in rootfs.name
+        assert "wifi-off" not in rootfs.name
         return (pathlib.Path(td) / "dist/notes.md").read_text()
 
 
@@ -66,7 +78,8 @@ def main():
                   "&& 'flippy' || 'stable' }}",
                   "sumber_kernel=${{ inputs.sumber_kernel }}",
                   "DZA_ROOTFS=rootfs.tar.gz",
-                  "dist/*-rootfs.tar.gz dist/SHA256SUMS.txt"):
+                  "dist/*.img.gz dist/*-rootfs.tar.gz "
+                  "dist/SHA256SUMS.txt"):
         assert wajib in wf, wajib
 
     # Workflow wajib YAML valid: ${{ }} tanpa kutip di flow mapping
@@ -97,8 +110,8 @@ def main():
         assert len(isi) == len(set(isi))
 
     n = notes("sumber_kernel=flippy wifi_internal=true")
-    cek_format(n, "# DzaWrt HG680P \u2014 OpenWrt 25.12.7 "
-                  "\u2014 Flippy kernel 6.12.123 \u2014 WiFi ON")
+    cek_format(n, "# DzaWrt HG680P-OpenWrt 25.12.7"
+                  "-Flippy kernel 6.12.123 - WIFI On")
     assert "- Sumber kernel: `sumber_kernel=flippy`" in n
     assert "- Cabang kernel: `kernel=6.12.y`" in n
     assert "- [x] WiFi internal (`wifi_internal=true`)" in n
@@ -107,25 +120,32 @@ def main():
     assert "dzawrt-hg680p-openwrt-25.12.7-rootfs.tar.gz" in n
 
     n = notes("sumber_kernel=ophub wifi_internal=true")
-    cek_format(n, "# DzaWrt HG680P \u2014 OpenWrt 25.12.7 "
-                  "\u2014 ophub kernel 6.12.123 \u2014 WiFi ON")
+    cek_format(n, "# DzaWrt HG680P-OpenWrt 25.12.7"
+                  "-ophub kernel 6.12.123 - WIFI On")
     assert "- Sumber kernel: `sumber_kernel=ophub`" in n
 
     # Cabang lain tetap format yang sama, judul menyebut cabangnya.
     n = notes("sumber_kernel=ophub wifi_internal=true", kernel="6.18.y")
-    cek_format(n, "# DzaWrt HG680P \u2014 OpenWrt 25.12.7 "
-                  "\u2014 ophub kernel 6.12.123 \u2014 WiFi ON")
+    cek_format(n, "# DzaWrt HG680P-OpenWrt 25.12.7"
+                  "-ophub kernel 6.12.123 - WIFI On")
     assert "ophub 6.18.y kernel" in n
     assert "- Cabang kernel: `kernel=6.18.y`" in n
 
     n = notes("sumber_kernel=flippy wifi_internal=true", kernel="5.4.y")
-    cek_format(n, "# DzaWrt HG680P \u2014 OpenWrt 25.12.7 "
-                  "\u2014 Flippy kernel 6.12.123 \u2014 WiFi ON")
+    cek_format(n, "# DzaWrt HG680P-OpenWrt 25.12.7"
+                  "-Flippy kernel 6.12.123 - WIFI On")
     assert "- Cabang kernel: `kernel=5.4.y`" in n
 
     # Tanpa pilihan sumber_kernel: bawaan ophub.
     n = notes("wifi_internal=true")
     assert "- Sumber kernel: `sumber_kernel=ophub`" in n
+
+    # WiFi tidak dicentang: judul WIFI Off dan asset -wifi-off.img.gz
+    # (diperiksa di notes()).
+    n = notes("sumber_kernel=ophub wifi_internal=false")
+    cek_format(n, "# DzaWrt HG680P-OpenWrt 25.12.7"
+                  "-ophub kernel 6.12.123 - WIFI Off")
+    assert "- [ ] WiFi internal (`wifi_internal=false`)" in n
 
     # Run #26: API tanpa token kena rate limit IP runner bersama.
     cek_src = (ROOT / "scripts/cek-kernel.py").read_text()

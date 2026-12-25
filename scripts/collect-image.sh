@@ -38,8 +38,14 @@ for kv in $pilihan; do
   esac
 done
 centang() { [ "$1" = "true" ] && echo "x" || echo " "; }
-# Judul Release wajib menyebut WiFi ON/OFF sesuai centang wifi_internal.
-if [ "$wifi_internal" = "true" ]; then wifi_label="WiFi ON"; else wifi_label="WiFi OFF"; fi
+# Judul wajib format persis: DzaWrt HG680P-OpenWrt <versi>-<sumber>
+# kernel <versi-kernel> - WIFI On/Off sesuai centang wifi_internal.
+# Nama file image asset ikut wifi-on/wifi-off agar jelas saat diunduh.
+if [ "$wifi_internal" = "true" ]; then
+  wifi_label="WIFI On"; wifi_slug="wifi-on"
+else
+  wifi_label="WIFI Off"; wifi_slug="wifi-off"
+fi
 
 # wwand hanya cabang 25: pilihan wwand di 24 otomatis ModemManager.
 manajer_diminta="$manajer_modem"
@@ -103,8 +109,9 @@ if [ "$found" -eq 0 ]; then
     exit 1
 fi
 
-# Nama file download dibedakan per sumber+cabang kernel agar hasil
-# ophub dan Flippy tidak sama namanya sesudah diunduh.
+# Nama file download dibedakan per sumber+cabang kernel dan WiFi
+# ON/OFF agar hasil ophub/Flippy dan wifi-on/wifi-off tidak sama
+# namanya sesudah diunduh. Rootfs tetap tanpa label WiFi.
 cabang="${kernel%.y}"
 for f in dist/*.img.gz; do
   base="$(basename "$f")"
@@ -112,7 +119,7 @@ for f in dist/*.img.gz; do
   [ -n "$kver" ] || kver="$cabang"
   tanggal="$(printf '%s' "$base" | sed -n 's/.*_\(20[0-9][0-9]\.[0-9][0-9]\.[0-9][0-9]\).*/\1/p')"
   [ -n "$tanggal" ] || tanggal="$(date -u '+%Y.%m.%d')"
-  baru="dzawrt-hg680p-openwrt-${version}-${sumber_kernel}-k${kver}-${tanggal}.img.gz"
+  baru="dzawrt-hg680p-openwrt-${version}-${sumber_kernel}-k${kver}-${tanggal}-${wifi_slug}.img.gz"
   [ "$base" = "$baru" ] || mv -v "$f" "dist/$baru"
 done
 ls -lh dist
@@ -257,7 +264,7 @@ if [ "$alat_tambahan" = "true" ]; then
 fi
 
 {
-  echo "# DzaWrt HG680P — OpenWrt $version — $kernel_nama kernel $kernel_versi — $wifi_label"
+  echo "# DzaWrt HG680P-OpenWrt $version-$kernel_nama kernel $kernel_versi - $wifi_label"
   echo
   echo "## What's new"
   echo
