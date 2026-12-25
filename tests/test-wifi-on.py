@@ -974,8 +974,15 @@ case "$*" in
 esac
 exit 0
 """))
+        # nft stub: -a list chain mengembalikan rule bertanda
+        # dzawrt-wifi + handle, untuk uji cleanup by handle.
         env['DZAWRT_NFT_BIN'] = str(fake_bin(td, 'nft',
-            '#!/bin/sh\necho "$@" >> "$DZAWRT_WIFI_ROOT/nft.log"\n[ "$1" = -f ] && cat >> "$DZAWRT_WIFI_ROOT/nft.log" 2>/dev/null\nexit 0\n'))
+            '#!/bin/sh\necho "$@" >> "$DZAWRT_WIFI_ROOT/nft.log"\n'
+            '[ "$1" = -f ] && cat >> "$DZAWRT_WIFI_ROOT/nft.log" 2>/dev/null\n'
+            'if [ "$1" = -a ]; then\n'
+            'echo \'iifname "br-lan" oifname "wlan0" accept comment "dzawrt-wifi" # handle 41\'\n'
+            'echo \'iifname "wlan0" oifname "br-lan" ct state established,related accept comment "dzawrt-wifi" # handle 42\'\n'
+            'fi\nexit 0\n'))
         # dnsmasq stub: catat argumen + mode resolv.conf.auto
         # saat dipanggil, membuktikan chmod 644 sebelum restart
         # (ujail dnsmasq tidak bisa baca file 600 -> REFUSED,
@@ -1016,11 +1023,14 @@ exit 0
         # NAT nftables masquerade keluar wlan0.
         nft_log = (td / 'nft.log').read_text()
         assert 'masquerade' in nft_log and 'wlan0' in nft_log, nft_log
-        # Forwarding LAN->wlan0 (zona wan hanya usb0/eth1, fw4
-        # drop LAN->wlan0; rantai kita priority -10 sebelum fw4).
-        assert 'iifname "br-lan" oifname "wlan0" accept' in nft_log, nft_log
-        assert 'iifname "wlan0" oifname "br-lan" ct state established,related accept' in nft_log, nft_log
-        assert 'hook forward priority -10' in nft_log, nft_log
+        # Forwarding LAN->wlan0 harus disisipkan ke chain
+        # forward fw4 sendiri: accept di base chain sendiri
+        # (priority -10 sekalipun) tidak menghentikan chain
+        # fw4, jadi fw4 tetap reject (hardware 2026-12-25: PC
+        # ping dapat Destination port unreachable dari STB).
+        assert 'insert rule inet fw4 forward iifname "br-lan" oifname "wlan0" accept comment "dzawrt-wifi"' in nft_log, nft_log
+        assert 'insert rule inet fw4 forward iifname "wlan0" oifname "br-lan" ct state established,related accept comment "dzawrt-wifi"' in nft_log, nft_log
+        assert 'hook forward priority -10' not in nft_log, nft_log
         # DNS upstream masuk resolvfile dnsmasq.
         resolv = (td / 'tmp/resolv.conf.d/resolv.conf.auto').read_text()
         assert 'nameserver 8.8.8.8' in resolv, resolv
@@ -1044,7 +1054,12 @@ exit 0
         uci_log = (td / 'uci.log').read_text()
         assert 'set network.lan.ipaddr' not in uci_log, uci_log
         assert not (td / 'tmp/resolv.conf.d/resolv.conf.auto').exists()
-        assert 'delete table ip dzawrt_wifi' in (td / 'nft.log').read_text()
+        nft_log = (td / 'nft.log').read_text()
+        assert 'delete table ip dzawrt_wifi' in nft_log, nft_log
+        # Rule forwarding bertanda dzawrt-wifi di chain fw4
+        # dihapus by handle saat kembali AP.
+        assert 'delete rule inet fw4 forward handle 41' in nft_log, nft_log
+        assert 'delete rule inet fw4 forward handle 42' in nft_log, nft_log
         # Cleanup AP: dnsmasq di-restart lagi sesudah file DNS
         # client dihapus.
         dnsmasq_log = (td / 'dnsmasq.log').read_text()
