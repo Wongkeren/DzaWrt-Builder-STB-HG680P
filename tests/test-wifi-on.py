@@ -615,6 +615,34 @@ exit 0
                      DZAWRT_LED_PING=str(ok)),
             capture_output=True, text=True)
         assert r.returncode == 0, r.stderr
+        # HG680P: /sys/class/leds kosong, LED depan di GPIO AO
+        # (base 512: gpio521 hijau/kuning, gpio517 merah;
+        # gpio516 power USB tidak disentuh, mematikannya
+        # memutus tethering, terbukti hardware 2026-12-25).
+        gp = td / 'hg680p'; (gp / 'sys/class/leds').mkdir(parents=True)
+        chip = gp / 'sys/class/gpio/gpiochip512'; chip.mkdir(parents=True)
+        (chip / 'label').write_text('aobus-banks')
+        (chip / 'base').write_text('512')
+        (gp / 'sys/class/gpio/export').write_text('')
+        for pin in (517, 521):
+            d = gp / f'sys/class/gpio/gpio{pin}'; d.mkdir(parents=True)
+            (d / 'direction').write_text('in')
+            (d / 'value').write_text('0')
+        genv = dict(env, DZAWRT_LED_ROOT=str(gp))
+        r = subprocess.run(['sh', str(led_sh), 'once'],
+            env=dict(genv, DZAWRT_LED_PING=str(ok)),
+            capture_output=True, text=True)
+        assert r.stdout.strip() == 'online', r.stdout + r.stderr
+        assert (gp / 'sys/class/gpio/gpio521/value').read_text().strip() == '1'
+        assert (gp / 'sys/class/gpio/gpio517/value').read_text().strip() == '0'
+        assert (gp / 'sys/class/gpio/gpio521/direction').read_text().strip() == 'out'
+        assert not (gp / 'sys/class/gpio/gpio516').exists()
+        r = subprocess.run(['sh', str(led_sh), 'once'],
+            env=dict(genv, DZAWRT_LED_PING=str(bad)),
+            capture_output=True, text=True)
+        assert r.stdout.strip() == 'offline', r.stdout + r.stderr
+        assert (gp / 'sys/class/gpio/gpio521/value').read_text().strip() == '0'
+        assert (gp / 'sys/class/gpio/gpio517/value').read_text().strip() == '1'
     print('PASS led-indikator-internet')
     # Kontras eksplisit + kolom IP client hanya mode sta.
     assert '.dz-card, .dz-card * { color: #10243e !important; }' in js
