@@ -139,7 +139,7 @@ jobs:
           V="$(cat rootfs.tar.gz.version)"
           echo "Versi OpenWrt persis hasil deteksi otomatis: $V"
           PILIHAN="$PILIHAN sumber_rootfs=$(cat rootfs.tar.gz.sumber)"
-          bash scripts/collect-image.sh "$V" '${{ inputs.kernel }}' '${{ inputs.partition_mib }}' "$PILIHAN"
+          DZA_ROOTFS=rootfs.tar.gz bash scripts/collect-image.sh "$V" '${{ inputs.kernel }}' '${{ inputs.partition_mib }}' "$PILIHAN"
       - uses: actions/upload-artifact@v4
         with:
           name: 'hg680p-${{ inputs.sumber_kernel }}-${{ inputs.kernel }}'
@@ -153,4 +153,4 @@ jobs:
           V="$(cat rootfs.tar.gz.version)"
           tag="hg680p-openwrt-$V-${{ inputs.sumber_kernel }}-${cabang}"
           judul="HG680P OpenWrt $V ${{ inputs.sumber_kernel }} ${{ inputs.kernel }}"
-          bash scripts/publish-latest.sh "$tag" "$judul" dist/notes.md "hg680p-openwrt-$V-${{ inputs.sumber_kernel }}-" dist/*.img.gz dist/SHA256SUMS.txt
+          bash scripts/publish-latest.sh "$tag" "$judul" dist/notes.md "hg680p-openwrt-$V-${{ inputs.sumber_kernel }}-" dist/*.img.gz dist/*-rootfs.tar.gz dist/SHA256SUMS.txt

@@ -74,7 +74,7 @@ tambah_aplikasi() {
 true
 
 mkdir -p dist
-rm -f dist/*.img.gz dist/SHA256SUMS.txt dist/notes.md
+rm -f dist/*.img.gz dist/*-rootfs.tar.gz dist/SHA256SUMS.txt dist/notes.md
 
 candidates=()
 [ -n "${PACKAGED_OUTPUTPATH:-}" ] && candidates+=("$PACKAGED_OUTPUTPATH")
@@ -145,7 +145,22 @@ for f in dist/*.img.gz; do
   python3 "$(dirname "$0")/verify-boot.py" "$tmp_img"
   rm -f "$tmp_img"
 done
-(cd dist && sha256sum *.img.gz > SHA256SUMS.txt)
+# Rootfs armsr/armv8 hasil build dibagikan sekalian di artifact +
+# Release (permintaan pemilik repo), bernama jelas per versi.
+# Sumber: $DZA_ROOTFS bila diset, selain itu ./rootfs.tar.gz di
+# folder kerja (hasil build-hg680p-rootfs.py sebelum packaging).
+rootfs_src="${DZA_ROOTFS:-rootfs.tar.gz}"
+rootfs_name="dzawrt-hg680p-openwrt-${version}-rootfs.tar.gz"
+if [ -f "$rootfs_src" ]; then
+  gzip -t "$rootfs_src"
+  cp -v "$rootfs_src" "dist/$rootfs_name"
+elif [ -n "${DZA_ROOTFS:-}" ]; then
+  echo "ERROR: rootfs '$rootfs_src' tidak ditemukan." >&2
+  exit 1
+else
+  rootfs_name=""
+fi
+(cd dist && sha256sum *.img.gz ${rootfs_name:+"$rootfs_name"} > SHA256SUMS.txt)
 # Versi kernel persis dari nama file image (mis. ..._k6.12.123_...),
 # bila polanya tidak ketemu cukup sebut cabangnya.
 kernel_versi=""
@@ -175,6 +190,11 @@ else
   tambah_update \
     "Built the rootfs on the builder runner with the official OpenWrt ImageBuilder, avoiding the ASU queue." \
     "Membangun rootfs di runner builder dengan ImageBuilder resmi OpenWrt, tanpa antre ASU."
+fi
+if [ -n "$rootfs_name" ]; then
+  tambah_update \
+    "Shared the armsr/armv8 rootfs archive ($rootfs_name) alongside the image for reuse and inspection." \
+    "Membagikan arsip rootfs armsr/armv8 ($rootfs_name) bersama image untuk dipakai ulang dan diperiksa."
 fi
 tambah_update \
   "Improved first-boot reliability by installing selected packages in the background after networking and LuCI start, so package setup no longer blocks the boot sequence." \
