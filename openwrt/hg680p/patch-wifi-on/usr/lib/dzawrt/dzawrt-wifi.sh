@@ -826,6 +826,21 @@ case "${1:-start}" in
         fi
         ;;
     reapply)
+        # A manual edit may have restored proto dhcp/device on
+        # the data interface; strip it before anything reloads.
+        if [ -f "$STA_IFACE_MARKER" ]; then
+            sname="$(cat "$STA_IFACE_MARKER" 2>/dev/null)"
+            case "$sname" in ''|*[!A-Za-z0-9_]*) sname="" ;; esac
+            if [ -n "$sname" ] && [ "$("$UCI" -q get "network.$sname" 2>/dev/null)" = interface ]; then
+                "$UCI" -q batch <<EOF 2>>"$LOG" || true
+set network.$sname.proto='none'
+delete network.$sname.device
+set network.$sname.dzawrt_device='wlan0'
+set network.$sname.auto='0'
+commit network
+EOF
+            fi
+        fi
         # Firewall reload wiped our fw4 forward inserts (any LuCI
         # Save & Apply on network/firewall/DHCP pages, package
         # postinst, manual fw4 restart). Re-insert NAT +

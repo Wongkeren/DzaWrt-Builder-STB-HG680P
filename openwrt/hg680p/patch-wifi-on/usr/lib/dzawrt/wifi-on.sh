@@ -71,7 +71,27 @@ EOF
     chmod 755 "$HOTPLUG" 2>/dev/null || true
 }
 
+sanitize_client_interface() {
+    # Sysupgrade restore or a manual edit can bring back a
+    # proto dhcp / device=wlan0 client interface. Strip it back
+    # to display-only data: proto none, no device, auto=0.
+    marker="$ROOT/etc/dzawrt-wifi-sta-interface"
+    [ -f "$marker" ] || return 0
+    name="$(cat "$marker" 2>/dev/null)"
+    case "$name" in ''|*[!A-Za-z0-9_]*) return 0 ;; esac
+    [ "$("$UCI" -q get "network.$name" 2>/dev/null)" = interface ] || return 0
+    "$UCI" -q batch <<EOF2 2>/dev/null || true
+set network.$name.proto='none'
+delete network.$name.device
+set network.$name.dzawrt_device='wlan0'
+set network.$name.auto='0'
+commit network
+EOF2
+    log "interface data client $name dibersihkan ke proto none tanpa device"
+}
+
 finish_ok() {
+    sanitize_client_interface
     mkdir -p "$(dirname "$MARKER")" 2>/dev/null || true
     : > "$MARKER" 2>/dev/null || true
     install_hotplug
@@ -209,6 +229,12 @@ for iface in $(sections wifi-iface); do
             changed=1
             ;;
         *)
+            # Station/manual wifi-iface: netifd would evaluate it
+            # on reload and lock the 8189fs driver. Our client
+            # runs on its own path, so remove it.
+            "$UCI" -q delete "wireless.$iface" 2>/dev/null || true
+            changed=1
+            log "wifi-iface non-AP $iface dibersihkan (client jalur sendiri)"
             ;;
     esac
 done
