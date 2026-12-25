@@ -91,7 +91,7 @@ def main():
     assert "- Sumber kernel: `sumber_kernel=flippy`" in n
     assert "- Cabang kernel: `kernel=6.12.y`" in n
     assert "- [x] WiFi internal (`wifi_internal=true`)" in n
-    assert "RTL8188FU and RTL8189ES/FS" in n
+    assert "RTL8188FU and RTL8189FS" in n
 
     n = notes("sumber_kernel=ophub wifi_internal=true")
     cek_format(n, "# DzaWrt HG680P \u2014 OpenWrt 25.12.7 "

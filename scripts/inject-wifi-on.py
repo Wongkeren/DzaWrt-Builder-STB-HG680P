@@ -25,7 +25,7 @@ DATA_FILES = {
     'www/luci-static/resources/view/dzawrt/wifi-status.js',
 }
 # Hanya stack nirkabel umum yang dimuat awal. Driver perangkat
-# (rtl8xxxu/8189es/8189fs) dipilih wifi-driver.sh dari ID SDIO/USB
+# (rtl8xxxu/8189fs) dipilih wifi-driver.sh dari ID SDIO/USB
 # sesudah enumerasi, supaya driver saudara yang tidak cocok tidak
 # ikut probe dan memperlambat boot varian lain.
 MODULES_D = {

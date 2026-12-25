@@ -23,7 +23,7 @@ on:
         default: '6.12.y'
         options: ['6.18.y', '6.12.y', '6.6.y', '6.1.y', '5.15.y', '5.10.y', '5.4.y']
       wifi_internal:
-        description: WiFi internal RTL8188FU + RTL8189ES/FS (AP DzaWrt aktif habis flash)
+        description: WiFi internal RTL8188FU + RTL8189FS pantat hitam (AP DzaWrt aktif habis flash)
         type: boolean
         default: true
       nikki:
@@ -103,7 +103,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 scripts/cek-kernel.py --sumber '${{ inputs.sumber_kernel }}' --kernel '${{ inputs.kernel }}'
-      - name: Build RTL8189ES/FS Wi-Fi drivers for the selected kernel
+      - name: Build RTL8189FS Wi-Fi driver for the selected kernel
         if: ${{ inputs.wifi_internal && inputs.kernel != '6.18.y' }}
         env:
           GH_TOKEN: ${{ github.token }}

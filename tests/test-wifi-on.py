@@ -219,7 +219,6 @@ wireless.default_radio2.disabled=1
     # Pemilih driver: hanya modul cocok ID yang dimuat.
     driver = ROOT / 'openwrt/hg680p/patch-wifi-on/usr/lib/dzawrt/wifi-driver.sh'
     for nama, bus, vendor, device, harap in (
-            ('8189es', 'sdio', '0x024c', '0x8179', '8189es'),
             ('8189fs', 'sdio', '0x024c', '0xf179', '8189fs'),
             ('8188fu', 'usb', '0bda', 'f179', 'rtl8xxxu')):
         with tempfile.TemporaryDirectory() as td:
@@ -243,6 +242,25 @@ wireless.default_radio2.disabled=1
             assert proc.returncode == 0, proc.stderr
             assert log.read_text().split()[0] == harap, (nama, log.read_text())
             print(f'PASS driver-selektif-{nama}')
+
+    # ID SDIO saudara 024c:8179 tidak didukung: tidak ada modul dimuat.
+    with tempfile.TemporaryDirectory() as td:
+        td = pathlib.Path(td)
+        dev = td / 'sys/bus/sdio/devices/dev0'
+        dev.mkdir(parents=True); (td / 'tmp').mkdir(); (td / 'etc').mkdir()
+        (dev / 'vendor').write_text('0x024c')
+        (dev / 'device').write_text('0x8179')
+        log = td / 'modprobe.log'
+        fake = td / 'modprobe'
+        fake.write_text(f'#!/bin/sh\necho "$@" >> {log}\n')
+        fake.chmod(0o755)
+        env = dict(os.environ, DZAWRT_WIFI_ROOT=str(td),
+                   DZAWRT_WIFI_MODPROBE=str(fake))
+        proc = subprocess.run(['sh', str(driver)], env=env,
+                              capture_output=True, text=True)
+        assert proc.returncode == 0, proc.stderr
+        assert not log.exists() or not log.read_text().strip()
+        print('PASS driver-saudara-tidak-dimuat')
 
     print('Semua uji sandbox wifi-on lulus')
     return 0
