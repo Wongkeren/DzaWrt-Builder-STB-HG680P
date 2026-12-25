@@ -953,7 +953,9 @@ exit 0
         uci_log = (td / 'uci.log').read_text()
         assert 'set network.clientku=interface' in uci_log, uci_log
         assert "set network.clientku.proto='none'" in uci_log, uci_log
-        assert "set network.clientku.device='wlan0'" in uci_log, uci_log
+        assert "delete network.clientku.device" in uci_log, uci_log
+        assert "set network.clientku.dzawrt_device='wlan0'" in uci_log, uci_log
+        assert "set network.clientku.device='wlan0'" not in uci_log, uci_log
         # Jalur sendiri seperti AP: interface hanya data tampilan
         # auto=0, dibuat sesudah wpa+udhcpc stabil, tanpa
         # ifup/ifdown/reload yang menyentuh wlan0 via netifd.

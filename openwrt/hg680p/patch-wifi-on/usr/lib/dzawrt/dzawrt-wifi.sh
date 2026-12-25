@@ -91,9 +91,11 @@ pid_alive() { [ -n "$1" ] && kill -0 "$1" 2>/dev/null; }
 read_pid() { cat "$1" 2>/dev/null; }
 
 
-# Client UCI interface (stock Join Network style): proto none on
-# device wlan0 so it shows in LuCI Interfaces and joins the wan
-# firewall zone. HARDWARE LESSON 2026-12-25: creating it BEFORE
+# Client UCI interface (stock Join Network style): proto none
+# and NO device option at all, so it shows in LuCI Interfaces
+# and joins the wan firewall zone while netifd has no reference
+# to wlan0 to evaluate on any reload. The radio name is kept
+# only as dzawrt_device data. HARDWARE LESSON 2026-12-25: creating it BEFORE
 # association and running ifup + firewall reload made netifd
 # touch wlan0 and hung the box (LuCI XHR timeout, Bad Gateway),
 # while wpa_supplicant + udhcpc alone connected fine. So the
@@ -117,7 +119,8 @@ create_sta_interface() {
     existing="$("$UCI" -q get "network.$sta_interface" 2>/dev/null)"
     if [ -n "$existing" ]; then
         dev="$("$UCI" -q get "network.$sta_interface.device" 2>/dev/null)"
-        if [ "$dev" != "wlan0" ]; then
+        [ -n "$dev" ] || dev="$("$UCI" -q get "network.$sta_interface.dzawrt_device" 2>/dev/null)"
+        if [ -n "$dev" ] && [ "$dev" != "wlan0" ]; then
             log "UCI interface $sta_interface already used by device $dev, not touching it; DHCP via udhcpc"
             return 1
         fi
@@ -137,7 +140,8 @@ create_sta_interface() {
     "$UCI" -q batch <<EOF 2>>"$LOG"
 set network.$sta_interface=interface
 set network.$sta_interface.proto='none'
-set network.$sta_interface.device='wlan0'
+delete network.$sta_interface.device
+set network.$sta_interface.dzawrt_device='wlan0'
 set network.$sta_interface.auto='0'
 set network.$sta_interface.ipaddr='$wan_ip'
 set network.$sta_interface.netmask='$sta_mask'
@@ -164,7 +168,7 @@ EOF
     rm -f "$ROOT/etc/dzawrt-wifi-sta-iface-dicoba" 2>/dev/null || true
     sync 2>/dev/null || true
     # No ifup, no reload: netifd must not touch wlan0 (hang).
-    log "UCI client interface $sta_interface created after stable station (proto none, device wlan0, auto=0, no ifup/reload)"
+    log "UCI client interface $sta_interface created after stable station (proto none, no device, auto=0, no ifup/reload)"
     return 0
 }
 remove_sta_interface() {
