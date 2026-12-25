@@ -84,14 +84,39 @@ lease_field() {
         'tolower($2) == mac { print $f; exit }' "$LEASES" 2>/dev/null
 }
 
+# Auto-detect variant from hardware IDs (same IDs the selector
+# uses): RTL8189FS SDIO = black bottom, RTL8188FU USB = white.
+detect_chip() {
+    for d in "$ROOT"/sys/bus/sdio/devices/*; do
+        [ -e "$d/vendor" ] || continue
+        id="$(cat "$d/vendor" 2>/dev/null):$(cat "$d/device" 2>/dev/null)"
+        [ "$id" = "0x024c:0xf179" ] && { echo rtl8189fs; return; }
+    done
+    for d in "$ROOT"/sys/bus/usb/devices/*; do
+        [ -e "$d/idVendor" ] || continue
+        id="$(cat "$d/idVendor" 2>/dev/null):$(cat "$d/idProduct" 2>/dev/null)"
+        case "$id" in 0bda:f179|0bda:8179) echo rtl8188fu; return ;; esac
+    done
+    [ -d "$ROOT/sys/module/8189fs" ] && { echo rtl8189fs; return; }
+    [ -d "$ROOT/sys/module/rtl8xxxu" ] && { echo rtl8188fu; return; }
+    echo unknown
+}
+
 status() {
     load_conf
+    chip="$(detect_chip)"
+    case "$chip" in
+        rtl8189fs) variant="pantat-hitam" ;;
+        rtl8188fu) variant="pantat-putih" ;;
+        *) variant="unknown" ;;
+    esac
     info="$("$IW" dev wlan0 info 2>/dev/null)"
     ssid="$(printf '%s\n' "$info" | sed -n 's/^[[:space:]]*ssid //p' | head -1)"
     channel="$(printf '%s\n' "$info" | sed -n 's/^[[:space:]]*channel \([0-9]*\).*/\1/p' | head -1)"
     freq="$(printf '%s\n' "$info" | sed -n 's/.*(\([0-9]*\) MHz).*/\1/p' | head -1)"
     type="$(printf '%s\n' "$info" | sed -n 's/^[[:space:]]*type //p' | head -1)"
     txpower="$(printf '%s\n' "$info" | sed -n 's/^[[:space:]]*txpower //p' | head -1)"
+    bssid="$(printf '%s\n' "$info" | sed -n 's/^[[:space:]]*addr //p' | head -1)"
 
     # Clients from iw station dump (proven), signal included.
     stations="$("$IW" dev wlan0 station dump 2>/dev/null | awk '
@@ -140,11 +165,13 @@ status() {
     # Manually disabled WiFi is never reported active.
     [ "$enabled" = 0 ] && active=false
 
-    printf '{"active":%s,"enabled":%s,"mode":"%s","ssid":"%s","channel":"%s","freq":"%s","type":"%s","txpower":"%s","clients":%s,"stations":[' \
+    printf '{"chip":"%s","variant":"%s","active":%s,"enabled":%s,"mode":"%s","ssid":"%s","channel":"%s","freq":"%s","type":"%s","txpower":"%s","bssid":"%s","clients":%s,"stations":[' \
+        "$(json_escape "$chip")" "$(json_escape "$variant")" \
         "$active" "$([ "$enabled" = 1 ] && echo true || echo false)" \
         "$(json_escape "$mode")" "$(json_escape "$ssid")" \
         "$(json_escape "$channel")" "$(json_escape "$freq")" \
-        "$(json_escape "$type")" "$(json_escape "$txpower")" "$clients"
+        "$(json_escape "$type")" "$(json_escape "$txpower")" \
+        "$(json_escape "$bssid")" "$clients"
     first=1
     printf '%s\n' "$stations" | while read -r mac sig; do
         [ -n "$mac" ] || continue

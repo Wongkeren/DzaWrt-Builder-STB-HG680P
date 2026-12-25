@@ -513,6 +513,24 @@ exit 0
     assert 'set_enabled' in acl
     print('PASS luci-aktif-enable-disable')
 
+    # Overview Wireless: override include membaca dzawrt-wifi,
+    # bukan netifd/iwinfo (UCI disabled by design).
+    ov = (ROOT / 'openwrt/hg680p/patch-wifi-on/www/luci-static/'
+          'resources/view/status/include/60_wifi.js').read_text()
+    assert "object: 'dzawrt-wifi'" in ov
+    assert 'AKTIF' in ov and 'Associated stations' in ov
+    assert 'hostname' in ov and 'channel' in ov and 'bssid' in ov
+    # Auto-deteksi varian: FS = data langsung, FU = data bawaan.
+    assert "st.chip === 'rtl8188fu'" in ov
+    assert 'getWifiDevices' in ov and 'renderStock' in ov
+    rpcd = (ROOT / 'openwrt/hg680p/patch-wifi-on/usr/libexec/rpcd/'
+            'dzawrt-wifi').read_text()
+    assert 'detect_chip' in rpcd and '0x024c:0xf179' in rpcd
+    assert '0bda:f179' in rpcd and '"chip"' in rpcd
+    inj = (ROOT / 'scripts/inject-wifi-on.py').read_text()
+    assert 'view/status/include/60_wifi.js' in inj
+    print('PASS overview-wireless-dzawrt')
+
     # rpcd set_enabled: config persisten + manager dipanggil;
     # status saat disabled tidak pernah active.
     with tempfile.TemporaryDirectory() as td:

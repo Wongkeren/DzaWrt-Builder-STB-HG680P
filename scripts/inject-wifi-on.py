@@ -18,6 +18,7 @@ REQUIRED = (
     'usr/share/luci/menu.d/luci-app-dzawrt-wifi.json',
     'usr/share/rpcd/acl.d/luci-app-dzawrt-wifi.json',
     'www/luci-static/resources/view/dzawrt/wifi-status.js',
+    'www/luci-static/resources/view/status/include/60_wifi.js',
 )
 # Berkas data (bukan executable): config hostapd + LuCI.
 DATA_FILES = {
@@ -26,6 +27,7 @@ DATA_FILES = {
     'usr/share/luci/menu.d/luci-app-dzawrt-wifi.json',
     'usr/share/rpcd/acl.d/luci-app-dzawrt-wifi.json',
     'www/luci-static/resources/view/dzawrt/wifi-status.js',
+    'www/luci-static/resources/view/status/include/60_wifi.js',
 }
 # Hanya stack nirkabel umum yang dimuat awal. Driver perangkat
 # (rtl8xxxu/8189fs) dipilih wifi-driver.sh dari ID SDIO/USB
@@ -122,6 +124,13 @@ def gate(rootfs_path):
             if lines != list(modules):
                 sys.exit(f'Gerbang wifi-on gagal: {name} isi {lines}, '
                          f'seharusnya {list(modules)}')
+        overview = members.get(
+            'www/luci-static/resources/view/status/include/60_wifi.js')
+        if overview is None:
+            sys.exit('Gerbang wifi-on gagal: overview Wireless DzaWrt tidak ada')
+        js = tar.extractfile(overview).read().decode()
+        if 'dzawrt-wifi' not in js or 'iwinfo' in js:
+            sys.exit('Gerbang wifi-on gagal: overview Wireless tidak membaca dzawrt-wifi')
         stock = members.get('usr/share/luci/menu.d/luci-mod-network.json')
         if stock is not None:
             menu = json.loads(tar.extractfile(stock).read().decode())
