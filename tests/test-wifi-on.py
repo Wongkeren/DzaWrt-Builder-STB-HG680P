@@ -405,7 +405,7 @@ case "$*" in
 esac
 exit 0
 """)
-        udhcpc = fake_bin(td, 'udhcpc', '#!/bin/sh\nexit 0\n')
+        udhcpc = fake_bin(td, 'udhcpc', '#!/bin/sh\necho "$@" >> "$DZAWRT_WIFI_ROOT/udhcpc.log"\nexit 0\n')
         iptables = fake_bin(td, 'iptables', '#!/bin/sh\nexit 0\n')
         return dict(os.environ, DZAWRT_WIFI_ROOT=str(td),
                     DZAWRT_HOSTAPD_BIN=str(hostapd), DZAWRT_WPA_BIN=str(wpa),
@@ -870,6 +870,18 @@ exit 0
         assert 'set network.clientku=interface' in uci_log, uci_log
         assert "set network.clientku.proto='dhcp'" in uci_log, uci_log
         assert "set network.clientku.device='wlan0'" in uci_log, uci_log
+        # Jalur sendiri seperti AP: interface hanya data tampilan
+        # auto=0, dibuat sesudah wpa+udhcpc stabil, tanpa
+        # ifup/ifdown/reload yang menyentuh wlan0 via netifd.
+        assert "set network.clientku.auto='0'" in uci_log, uci_log
+        assert '-i wlan0' in (td / 'udhcpc.log').read_text()
+        assert (td / 'etc/dzawrt-wifi-sta-stabil').exists()
+        assert (td / 'etc/dzawrt-wifi-sta-iface-stabil').exists()
+        assert not (td / 'etc/dzawrt-wifi-sta-iface-dicoba').exists()
+        mgr = MANAGER.read_text()
+        for banned in ('\n        ifup ', '\n        ifdown ',
+                       'firewall reload >>'):
+            assert banned not in mgr, banned
         assert 'add_list firewall.@zone[1].network=clientku' in uci_log, uci_log
         assert (td / 'uci-iface-clientku').exists()
         wpa_conf = (td / 'tmp/dzawrt-wpa.conf').read_text()
@@ -884,6 +896,24 @@ exit 0
         assert 'delete network.clientku' in uci_log, uci_log
         assert 'del_list firewall.@zone[1].network=clientku' in uci_log, uci_log
         print('PASS manager-interface-client-uci')
+
+    # Anti hang-loop pembuatan interface: marker dicoba tanpa
+    # stabil -> interface dilewati, client tetap jalan via udhcpc.
+    with tempfile.TemporaryDirectory() as td:
+        td = pathlib.Path(td); env = manager_env(td, IW_STA_OK)
+        env['DZAWRT_UCI_BIN'] = str(fake_uci(td))
+        (td / 'etc/dzawrt/wifi.conf').write_text(
+            "mode='sta'\nsta_ssid='WiFiTetangga'\n"
+            "sta_encryption='psk2'\nsta_key='password-tetangga'\n"
+            "sta_interface='clientku'\nsta_channel='6'\n")
+        (td / 'etc/dzawrt-wifi-sta-iface-dicoba').write_text('')
+        proc = subprocess.run(['sh', str(MANAGER), 'start'], env=env,
+                              capture_output=True, text=True)
+        assert proc.returncode == 0, proc.stderr
+        assert (td / 'etc/dzawrt-wifi-sta-stabil').exists()
+        assert not (td / 'uci-iface-clientku').exists()
+        assert '-i wlan0' in (td / 'udhcpc.log').read_text()
+        print('PASS manager-interface-anti-hang-loop')
 
     with tempfile.TemporaryDirectory() as td:
         td = pathlib.Path(td); env = manager_env(td, IW_AP)
@@ -907,6 +937,10 @@ exit 0
                  'Konfirmasi: mode AP dimatikan', 'staSsid.value',
                  'encLabel(staEnc.value)'):
         assert want in js, want
+    assert 'jalur sendiri bypass netifd seperti AP' in js
+    assert 'Nama interface (data)' in js
+    assert 'Client jalur sendiri' in js
+    assert 'proto dhcp' not in js
     print('PASS luci-client-interface-konfirmasi')
 
     # Tombol lihat/sembunyikan password AP + Client.

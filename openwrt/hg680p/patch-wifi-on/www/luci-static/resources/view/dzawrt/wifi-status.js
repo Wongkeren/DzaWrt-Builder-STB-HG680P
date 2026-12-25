@@ -206,7 +206,7 @@ return view.extend({
 				paintToggle();
 			}
 			const modeText = s.mode === 'sta'
-				? _('Client') + (s.sta && s.sta.connected
+				? _('Client jalur sendiri') + (s.sta && s.sta.connected
 					? ' — ' + (s.sta.ssid || s.ssid || '-')
 					: ' — ' + _('belum terhubung'))
 					+ (s.sta && s.sta.interface
@@ -314,7 +314,7 @@ return view.extend({
 			confirmBox.textContent = _('Konfirmasi: mode AP dimatikan, STB menyambung sebagai client ke SSID "') +
 				staSsid.value + _('" (') + encLabel(staEnc.value) +
 				_(') dengan interface "') + iface +
-				_('" (proto dhcp, device wlan0). Bila gagal dalam 60 detik, STB otomatis kembali ke mode AP dan interface client dihapus.');
+				_('" jalur sendiri bypass netifd seperti AP (wpa_supplicant + udhcpc + NAT sendiri; interface hanya data tampilan). Bila gagal dalam 60 detik, STB otomatis kembali ke mode AP dan interface client dihapus.');
 			confirmBox.style.display = '';
 			confirmSta.style.display = '';
 			cancelSta.style.display = '';
@@ -419,14 +419,14 @@ return view.extend({
 			]),
 			card(_('Mode client (sambung ke WiFi lain)'), [
 				E('div', { 'class': 'cbi-map-descr' },
-					_('STB menyambung ke router/AP lain sebagai client dan membagikan koneksi ke LAN (NAT). Bila gagal tersambung dalam 60 detik, STB otomatis kembali ke mode AP agar LuCI tetap bisa diakses.')),
+					_('STB menyambung ke router/AP lain sebagai client jalur sendiri bypass netifd seperti AP (wpa_supplicant + udhcpc + NAT sendiri) dan membagikan koneksi ke LAN. Nama interface tetap manual, hanya buat data tampilan di Interfaces, tidak menggerakkan radio. Status AKTIF mode client dan IP tampil di kartu Status. Bila gagal tersambung dalam 60 detik, STB otomatis kembali ke mode AP agar LuCI tetap bisa diakses.')),
 				E('div', { 'class': 'cbi-page-actions' }, scanBtn),
 				table([ _('SSID'), _('Channel'), _('Sinyal'), _('Enkripsi'), '' ],
 					scanBody),
 				field(_('SSID tujuan'), staSsid),
 				field(_('Enkripsi'), staEnc),
 				field(_('Password'), passwordField(staKey)),
-				field(_('Nama interface'), staIface),
+				field(_('Nama interface (data)'), staIface),
 				field(_('Channel tujuan'), staChannel),
 				confirmBox,
 				E('div', { 'class': 'cbi-page-actions' },

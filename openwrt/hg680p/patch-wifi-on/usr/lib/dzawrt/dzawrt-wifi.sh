@@ -88,11 +88,19 @@ read_pid() { cat "$1" 2>/dev/null; }
 
 # Client UCI interface (stock Join Network style): proto dhcp on
 # device wlan0 so it shows in LuCI Interfaces and joins the wan
-# firewall zone for NAT/routing. No wifi-iface is created, so
-# netifd never configures the radio; wpa_supplicant directly
-# still does the association. The created name is tracked in a
-# marker so AP/disable/fallback can remove it cleanly even if
-# the user later picks a different name.
+# firewall zone. HARDWARE LESSON 2026-12-25: creating it BEFORE
+# association and running ifup + firewall reload made netifd
+# touch wlan0 and hung the box (LuCI XHR timeout, Bad Gateway),
+# while wpa_supplicant + udhcpc alone connected fine. So the
+# interface is created only AFTER station+DHCP prove stable,
+# with auto=0 and NO ifup / NO network or firewall reload:
+# netifd never brings wlan0 up or down. udhcpc (proven) keeps
+# owning the lease; NAT is the manual masquerade rule. The
+# created name is tracked in a marker so AP/disable/fallback
+# can remove it cleanly even if the user later picks another
+# name. An iface dicoba marker guards the creation step itself:
+# if it ever hangs, the next boot skips creation and the client
+# still connects via udhcpc.
 STA_IFACE_MARKER="$ROOT/etc/dzawrt-wifi-sta-interface"
 valid_iface_name() {
     [ -n "$1" ] && [ "${#1}" -le 15 ] || return 1
@@ -109,11 +117,15 @@ create_sta_interface() {
             return 1
         fi
     fi
+    # Anti hang-loop marker before the (only remaining) UCI step.
+    rm -f "$ROOT/etc/dzawrt-wifi-sta-iface-stabil" 2>/dev/null || true
+    : > "$ROOT/etc/dzawrt-wifi-sta-iface-dicoba" 2>/dev/null || true
+    sync 2>/dev/null || true
     "$UCI" -q batch <<EOF 2>>"$LOG"
 set network.$sta_interface=interface
 set network.$sta_interface.proto='dhcp'
 set network.$sta_interface.device='wlan0'
-set network.$sta_interface.disabled='0'
+set network.$sta_interface.auto='0'
 commit network
 EOF
     [ "$?" = 0 ] || { log "creating UCI interface $sta_interface failed; DHCP via udhcpc"; return 1; }
@@ -130,12 +142,11 @@ EOF
         zone=$((zone + 1))
     done
     echo "$sta_interface" > "$STA_IFACE_MARKER" 2>/dev/null || true
+    : > "$ROOT/etc/dzawrt-wifi-sta-iface-stabil" 2>/dev/null || true
+    rm -f "$ROOT/etc/dzawrt-wifi-sta-iface-dicoba" 2>/dev/null || true
     sync 2>/dev/null || true
-    log "UCI client interface $sta_interface created (proto dhcp, device wlan0, no wifi-iface)"
-    if [ -z "$ROOT" ]; then
-        ifup "$sta_interface" >> "$LOG" 2>&1 || true
-        /etc/init.d/firewall reload >> "$LOG" 2>&1 || true
-    fi
+    # No ifup, no reload: netifd must not touch wlan0 (hang).
+    log "UCI client interface $sta_interface created after stable station (proto dhcp, device wlan0, auto=0, no ifup/reload)"
     return 0
 }
 remove_sta_interface() {
@@ -148,7 +159,8 @@ remove_sta_interface() {
         dev="$("$UCI" -q get "network.$name.device" 2>/dev/null)"
         # Only remove our own wlan0 client interface.
         [ "$dev" = "wlan0" ] || continue
-        [ -z "$ROOT" ] && ifdown "$name" >> "$LOG" 2>&1 || true
+        # No ifdown: auto=0 interface was never brought up by
+        # netifd, and netifd must not touch wlan0.
         zone=0
         while [ "$zone" -lt 8 ]; do
             zname="$("$UCI" -q get "firewall.@zone[$zone].name" 2>/dev/null)" || break
@@ -166,7 +178,7 @@ remove_sta_interface() {
     if [ "$removed" = 1 ]; then
         "$UCI" -q commit network 2>>"$LOG" || true
         "$UCI" -q commit firewall 2>>"$LOG" || true
-        [ -z "$ROOT" ] && /etc/init.d/firewall reload >> "$LOG" 2>&1 || true
+        # No firewall reload (manual masquerade rule is ours).
     fi
     rm -f "$STA_IFACE_MARKER" 2>/dev/null || true
     sync 2>/dev/null || true
@@ -464,10 +476,9 @@ start_sta() {
     timeout 10 "$IW" dev wlan0 set type managed >> "$LOG" 2>&1 || \
         log "iw set type managed failed (continuing)"
     "$IP" link set wlan0 up >> "$LOG" 2>&1 || log "ip link set wlan0 up failed"
-    # UCI client interface first (netifd DHCP on wlan0, no
-    # wifi-iface); wpa_supplicant still associates directly.
-    iface_ok=0
-    create_sta_interface && iface_ok=1
+    # Proven order first: wpa_supplicant association + udhcpc
+    # lease. The UCI interface comes only after that is stable
+    # (creating it first + ifup hung the box, 2026-12-25).
     log "starting wpa_supplicant directly on wlan0 (bypassing netifd), ssid=$sta_ssid interface=$sta_interface"
     "$WPA" -B -i wlan0 -D nl80211 -c "$WPA_RUN" -P "$WPA_PID" >> "$LOG" 2>&1
     if [ "$?" != 0 ]; then
@@ -475,13 +486,11 @@ start_sta() {
         rm -f "$ROOT/etc/dzawrt-wifi-sta-dicoba" 2>/dev/null || true
         mode=ap; save_conf; stop_all; start_ap; return 0
     fi
-    # DHCP: netifd owns it via the UCI interface; busybox
-    # udhcpc only as fallback when interface creation failed.
-    if [ "$iface_ok" != 1 ]; then
-        "$UDHCPC" -i wlan0 -p "$DHCP_PID" -b -t 10 -T 3 \
-            -s /usr/share/udhcpc/default.script >> "$LOG" 2>&1 || \
-            log "udhcpc start failed"
-    fi
+    # DHCP via busybox udhcpc: the proven path. netifd DHCP via
+    # the UCI interface is what hung, so it never owns wlan0.
+    "$UDHCPC" -i wlan0 -p "$DHCP_PID" -b -t 10 -T 3 \
+        -s /usr/share/udhcpc/default.script >> "$LOG" 2>&1 || \
+        log "udhcpc start failed"
     # NAT for LAN clients behind the station uplink (WISP style).
     echo 1 > "$ROOT/proc/sys/net/ipv4/ip_forward" 2>/dev/null || true
     "$IPTABLES" -t nat -C POSTROUTING -o wlan0 -j MASQUERADE 2>/dev/null || \
@@ -500,6 +509,17 @@ start_sta() {
             cp "$CONF" "$CONF_BAK" 2>/dev/null || true
             sync 2>/dev/null || true
             log "station connected with DHCP lease after ${n}s, config saved as known-good"
+            # Only now, proven stable, create the UCI interface
+            # (auto=0, no ifup/reload). Skip it if a previous
+            # creation attempt never proved stable (hang guard);
+            # the client keeps working via udhcpc either way.
+            if [ -f "$ROOT/etc/dzawrt-wifi-sta-iface-dicoba" ] && \
+               [ ! -f "$ROOT/etc/dzawrt-wifi-sta-iface-stabil" ]; then
+                log "ANTI HANG-LOOP: previous UCI interface creation not proven, skipping it (client stays up via udhcpc)"
+            else
+                create_sta_interface || \
+                    log "UCI client interface not created; client stays up via udhcpc"
+            fi
             return 0
         fi
         n=$((n + 2)); sleep 2
