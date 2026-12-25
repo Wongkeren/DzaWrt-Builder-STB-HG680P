@@ -949,6 +949,90 @@ exit 0
         assert want in js, want
     print('PASS luci-password-eye')
 
+
+    # Internet client (run #44): subnet LAN = upstream hanya
+    # peringatan (user ganti LAN sendiri), NAT nftables, DNS.
+    with tempfile.TemporaryDirectory() as td:
+        td = pathlib.Path(td); env = manager_env(td, IW_STA_OK)
+        env['DZAWRT_UCI_BIN'] = str(fake_bin(td, 'uci', """#!/bin/sh
+echo "$@" >> "$DZAWRT_WIFI_ROOT/uci.log"
+case "$*" in
+  *get*network.lan.ipaddr*) cat "$DZAWRT_WIFI_ROOT/lan-ip" 2>/dev/null || echo 192.168.1.1 ;;
+  *get*network.lan.netmask*) echo 255.255.255.0 ;;
+  *get*firewall.@zone\[0\].name*) echo lan ;;
+  *get*firewall.@zone\[1\].name*) echo wan ;;
+  *set*network.lan.ipaddr=*) echo "$*" | sed 's/.*ipaddr=//' > "$DZAWRT_WIFI_ROOT/lan-ip" ;;
+  *batch*) while read -r line; do echo "batch: $line" >> "$DZAWRT_WIFI_ROOT/uci.log"; done ;;
+esac
+exit 0
+"""))
+        env['DZAWRT_IP_BIN'] = str(fake_bin(td, 'ip', """#!/bin/sh
+echo "$@" >> "$DZAWRT_WIFI_ROOT/ip.log"
+case "$*" in
+  *"addr show dev wlan0"*) echo '    inet 192.168.1.216/24 brd 192.168.1.255 scope global wlan0' ;;
+  *"addr show dev br-lan"*) echo '    inet 192.168.1.1/24 brd 192.168.1.255 scope global br-lan' ;;
+esac
+exit 0
+"""))
+        env['DZAWRT_NFT_BIN'] = str(fake_bin(td, 'nft',
+            '#!/bin/sh\necho "$@" >> "$DZAWRT_WIFI_ROOT/nft.log"\n[ "$1" = -f ] && cat >> "$DZAWRT_WIFI_ROOT/nft.log" 2>/dev/null\nexit 0\n'))
+        (td / 'tmp/dzawrt-sta-lease').write_text(
+            'ip=192.168.1.216\nmask=255.255.255.0\n'
+            'router=192.168.1.1\ndns=192.168.1.1 8.8.8.8\n')
+        (td / 'etc/dzawrt/wifi.conf').write_text(
+            "mode='sta'\nsta_ssid='TokoBerkah'\n"
+            "sta_encryption='psk2'\nsta_key='password-toko'\n"
+            "sta_interface='wwan'\nsta_channel='4'\n")
+        proc = subprocess.run(['sh', str(MANAGER), 'start'], env=env,
+                              capture_output=True, text=True)
+        assert proc.returncode == 0, proc.stderr
+        uci_log = (td / 'uci.log').read_text()
+        # Konflik subnet hanya peringatan, LAN tidak digeser.
+        assert 'set network.lan.ipaddr' not in uci_log, uci_log
+        log = (td / 'tmp/dzawrt-wifi.log').read_text()
+        assert 'WARNING subnet conflict' in log, log
+        # NAT nftables masquerade keluar wlan0.
+        nft_log = (td / 'nft.log').read_text()
+        assert 'masquerade' in nft_log and 'wlan0' in nft_log, nft_log
+        # DNS upstream masuk resolvfile dnsmasq.
+        resolv = (td / 'tmp/resolv.conf.d/resolv.conf.auto').read_text()
+        assert 'nameserver 8.8.8.8' in resolv, resolv
+        assert 'nameserver 8.8.4.4' in resolv, resolv
+        assert 'nameserver 192.168.1.1' not in resolv, resolv
+        # IP wlan0 tersimpan di data interface wwan.
+        assert "set network.wwan.ipaddr='192.168.1.216'" in uci_log, uci_log
+        assert "set network.wwan.dzawrt_ip='192.168.1.216'" in uci_log, uci_log
+        # Kembali AP: NAT/DNS dibersihkan, LAN tidak disentuh.
+        proc = subprocess.run(['sh', str(MANAGER), 'ap'], env=env,
+                              capture_output=True, text=True)
+        assert proc.returncode == 0, proc.stderr
+        uci_log = (td / 'uci.log').read_text()
+        assert 'set network.lan.ipaddr' not in uci_log, uci_log
+        assert not (td / 'tmp/resolv.conf.d/resolv.conf.auto').exists()
+        assert 'delete table ip dzawrt_wifi' in (td / 'nft.log').read_text()
+        print('PASS manager-client-internet-subnet-nat-dns')
+
+
+    # Script udhcpc menulis DNS upstream ke resolv.conf.auto
+    # (dnsmasq REFUSED bila kosong, terbukti hardware hotspot).
+    with tempfile.TemporaryDirectory() as td:
+        td = pathlib.Path(td)
+        script = ROOT / 'openwrt/hg680p/patch-wifi-on/usr/lib/dzawrt/udhcpc.script'
+        env = dict(os.environ, DZAWRT_WIFI_ROOT=str(td),
+                   interface='wlan0', ip='192.168.43.50',
+                   mask='255.255.255.0', router='192.168.43.1',
+                   dns='192.168.43.1 8.8.8.8', broadcast='', domain='')
+        proc = subprocess.run(['sh', str(script), 'bound'], env=env,
+                              capture_output=True, text=True)
+        assert proc.returncode == 0, proc.stderr
+        resolv = (td / 'tmp/resolv.conf.d/resolv.conf.auto').read_text()
+        assert 'nameserver 8.8.8.8' in resolv, resolv
+        assert 'nameserver 8.8.4.4' in resolv, resolv
+        assert 'nameserver 192.168.43.1' not in resolv, resolv
+        lease = (td / 'tmp/dzawrt-sta-lease').read_text()
+        assert 'dns=192.168.43.1 8.8.8.8' in lease, lease
+        print('PASS udhcpc-script-dns-upstream')
+
     print('Semua uji sandbox wifi-on lulus')
     return 0
 
