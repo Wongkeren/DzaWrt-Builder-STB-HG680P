@@ -418,7 +418,8 @@ def main():
     print('PASS simulasi-patch-25.12.8')
     print('PASS workflow-input')
 
-    # 9. Catatan Release: judul, What's new, Pembaruan, pilihan
+    # 9. Catatan Release: langsung What's new (tanpa H1 dobel),
+    #    Pembaruan, pilihan
     #    centang persis, SHA256SUMS; tanpa link download, tanpa
     #    bagian kelemahan/belum teruji, tanpa baris dobel.
     with tempfile.TemporaryDirectory() as td:
@@ -439,9 +440,8 @@ def main():
             env={**os.environ, 'DZA_SKIP_VERIFY_BOOT': '1'})
         assert proc.returncode == 0, proc.stderr
         notes = (td / 'dist/notes.md').read_text()
-        assert notes.splitlines()[0] == (
-            '# DzaWrt HG680P-OpenWrt 25.12.7'
-            '-ophub kernel 6.12 - WIFI Off')
+        assert notes.splitlines()[0] == "## What's new"
+        assert '# DzaWrt HG680P-OpenWrt' not in notes
         for text in ("## What's new", '## Pembaruan',
                      '## Pilihan centang', '## SHA256SUMS',
                      '- [ ] WiFi internal (`wifi_internal=false`)',

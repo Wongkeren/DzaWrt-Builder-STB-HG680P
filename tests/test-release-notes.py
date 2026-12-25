@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Uji format catatan Release HG680P, tanpa jaringan.
 
-Format wajib: judul perangkat + versi OpenWrt + kernel, What's new
-(Inggris), Pembaruan (Indonesia, isi sama), pilihan centang persis,
+Format wajib: langsung What's new (judul Release workflow sudah
+menyebut perangkat/versi/kernel/WIFI On-Off, catatan tidak
+mengulang H1 yang sama), Pembaruan (Indonesia, isi sama),
+pilihan centang persis,
 SHA256SUMS. Tanpa bagian kelemahan/kelebihan/belum teruji, tanpa
 link download di badan catatan, tanpa baris berulang.
 """
@@ -35,7 +37,10 @@ def notes(version, kernel, partition, pilihan):
 
 def check(text, sums, title):
     lines = text.splitlines()
-    assert lines[0] == title, lines[0]
+    # No duplicate H1: notes start directly with What's new; the
+    # workflow release title already carries `title` (without #).
+    assert lines[0] == "## What's new", lines[0]
+    assert title not in text, title
     order = [text.index(h) for h in
              ("## What's new", "## Pembaruan",
               "## Pilihan centang", "## SHA256SUMS")]
@@ -118,8 +123,8 @@ def main():
         assert "wifi_tag='wifi-off'" in wf, salinan
         assert '$wifi_label"' in wf, salinan
         assert '-$wifi_tag"' in wf, salinan
-        # Judul Release workflow format sama dengan judul catatan,
-        # versi kernel persis dari nama file image.
+        # Judul Release workflow format persis, versi kernel dari
+        # nama file image; catatan tidak mengulang judul itu.
         assert ('judul="DzaWrt HG680P-OpenWrt $V-'
                 '${{ inputs.sumber_kernel }} kernel $kver '
                 '- $wifi_label"') in wf, salinan
