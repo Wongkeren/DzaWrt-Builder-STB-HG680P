@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Uji sandbox driver RTL8189ES/FS 8189es/fs, tanpa jaringan.
+"""Uji sandbox driver RTL8189FS 8189fs, tanpa jaringan.
 
 Membuktikan logika compile (pin source, penonaktifan EXPORT_SYMBOL,
 penyesuaian header, baca vermagic), penanaman .ko ke partisi rootfs
@@ -9,7 +9,7 @@ bila folder hasil compile tidak ada, dan workflow-siap memuat
 langkah compile 8189 + pilihan AdGuard Home tanpa pilihan lama
 yang sudah dihapus. Compile sungguhan terhadap header kernel
 ophub/Flippy 6.12 dibuktikan terpisah di sandbox; tes ini tidak
-mengklaim bukti hardware varian RTL8189ES/FS.
+mengklaim bukti hardware varian RTL8189FS.
 """
 import gzip, importlib.util, json, os, pathlib, shutil, struct
 import subprocess, sys, tempfile
@@ -73,8 +73,7 @@ def folder_modul(td):
     folder = td / 'wifi-8189'
     folder.mkdir()
     manifest = {'utsrelease': UTS, 'vermagic': VERMAGIC, 'modul': {}}
-    for nama, alias in (('8189es', 'sdio:c*v024Cd8179*'),
-                        ('8189fs', 'sdio:c*v024CdF179*')):
+    for nama, alias in (('8189fs', 'sdio:c*v024CdF179*'),):
         data = (b'\x7fELF tiruan\x00name=' + nama.encode() +
                 b'\x00alias=' + alias.encode() +
                 b'\x00vermagic=' + VERMAGIC.encode() + b'\x00')
@@ -86,8 +85,7 @@ def folder_modul(td):
 
 def main():
     build = load('build_8189', ROOT / 'scripts/build-8189.py')
-    assert set(build.DRIVER) == {'8189es', '8189fs'}
-    assert build.DRIVER['8189es']['alias'] == 'sdio:c*v024Cd8179*'
+    assert set(build.DRIVER) == {'8189fs'}
     assert build.DRIVER['8189fs']['alias'] == 'sdio:c*v024CdF179*'
     for info in build.DRIVER.values():
         assert len(info['commit']) == 40 and len(info['sha256']) == 64
@@ -150,7 +148,7 @@ def main():
             with open(img, 'rb') as src, open(partisi, 'wb') as dst:
                 src.seek(offset)
                 dst.write(src.read(ukuran))
-            for nama in ('8189es', '8189fs'):
+            for nama in ('8189fs',):
                 kembali = td / f'{nama}.ko'
                 jalur = (f'/lib/modules/{UTS}/kernel/drivers/net/'
                          f'wireless/realtek/8189/{nama}.ko')
@@ -165,7 +163,7 @@ def main():
                  f'dump /lib/modules/{UTS}/modules.dep {kembali}',
                  str(partisi)], capture_output=True, text=True)
             isi = kembali.read_text()
-            assert isi.count('8189es.ko') == 1, isi
+            assert '8189es.ko' not in isi, isi
             assert isi.count('8189fs.ko') == 1, isi
             # Alias SDIO dinetralkan: modules.alias bersih 8189,
             # indeks .bin hasil depmod ada.
@@ -262,7 +260,7 @@ def main():
         print('LEWAT tanam-btrfs: mkfs.btrfs tidak ada')
 
     # collect-image: WiFi menyala tanpa folder hasil compile = gagal
-    # jelas, bukan image tanpa driver RTL8189ES/FS.
+    # jelas, bukan image tanpa driver RTL8189FS.
     with tempfile.TemporaryDirectory() as td:
         td = pathlib.Path(td)
         (td / 'openwrt/out').mkdir(parents=True)

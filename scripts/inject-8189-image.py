@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Tanam 8189es.ko + 8189fs.ko ke image hasil packaging.
+"""Tanam 8189fs.ko ke image hasil packaging.
 
 Packaging mengganti lib/modules di rootfs dengan modul kernel
-terpilih, jadi driver RTL8189ES/FS hasil compile
+terpilih, jadi driver RTL8189FS hasil compile
 (scripts/build-8189.py) ditanam sesudah packaging, langsung ke
 partisi rootfs di dalam image .img.gz. Partisi ext4 ditulis
 memakai debugfs (e2fsprogs) tanpa mount; partisi btrfs (hasil
@@ -10,7 +10,7 @@ packaging ophub terkini, mkfs.btrfs) ditulis lewat loop mount
 (sudo bila bukan root, tersedia di runner). Yang ditanam:
 
 - lib/modules/<utsrelease>/kernel/drivers/net/wireless/realtek/8189/
-  8189es.ko dan 8189fs.ko
+  8189fs.ko
 - baris modules.dep (dependensi cfg80211 + rfkill) dan
   modules.alias (alias SDIO) bila belum ada
 
@@ -62,7 +62,7 @@ def jalankan_depmod(basis, uts, sudo=False):
 
 
 def gagal(pesan):
-    sys.exit(f'ERROR tanam driver 8189es/fs ke image: {pesan}')
+    sys.exit(f'ERROR tanam driver 8189fs ke image: {pesan}')
 
 
 def partisi(img):
@@ -174,7 +174,7 @@ def postprocess_mnt(mnt, uts, folder, manifest, tulis):
     if folder is not None:
         tujuan = dasar / SUBDIR
         tulis(['mkdir', '-p', str(tujuan)])
-        for nama in ('8189es', '8189fs'):
+        for nama in ('8189fs',):
             data = lumpuhkan_alias((folder / f'{nama}.ko').read_bytes())
             lokal = tujuan.parent / f'{nama}.ko.tmp-dzawrt'
             # Tulis lewat tee sudo: partisi milik root di runner.
@@ -203,7 +203,7 @@ def postprocess_mnt(mnt, uts, folder, manifest, tulis):
         if (mnt / 'etc/modules.d' / nama).exists():
             gagal(f'etc/modules.d/{nama} masih ada sesudah postprocess')
     if folder is not None:
-        for nama in ('8189es', '8189fs'):
+        for nama in ('8189fs',):
             data = (dasar / SUBDIR / f'{nama}.ko').read_bytes()
             if b'alias=sdio:' in data:
                 gagal(f'alias SDIO {nama}.ko belum dinetralkan')
@@ -217,7 +217,7 @@ def postprocess_mnt(mnt, uts, folder, manifest, tulis):
     if '8189fs.ko' not in dep:
         gagal('modules.dep tidak menyebut 8189fs.ko sesudah depmod')
     alias = (dasar / 'modules.alias').read_text(errors='replace')
-    if re.search(r'alias\s+sdio:\S*\s+8189(es|fs)\s*$', alias, re.M):
+    if re.search(r'alias\s+sdio:\S*\s+8189fs\s*$', alias, re.M):
         gagal('modules.alias masih memuat alias SDIO 8189')
 
 
@@ -278,7 +278,7 @@ def postprocess_ext(partisi_file, uts, folder, manifest, kerja):
         for bagian in SUBDIR.split('/'):
             jalur += '/' + bagian
             debugfs(partisi_file, f'mkdir {jalur}', tulis=True)
-        for nama in ('8189es', '8189fs'):
+        for nama in ('8189fs',):
             lokal = kerja / f'{nama}-netral.ko'
             lokal.write_bytes(
                 lumpuhkan_alias((folder / f'{nama}.ko').read_bytes()))
@@ -319,7 +319,7 @@ def postprocess_ext(partisi_file, uts, folder, manifest, kerja):
         if nama in sisa:
             gagal(f'etc/modules.d/{nama} masih ada sesudah postprocess')
     if folder is not None:
-        for nama in ('8189es', '8189fs'):
+        for nama in ('8189fs',):
             kembali = kerja / f'{nama}-kembali.ko'
             if not ambil(partisi_file, f'{dasar}/{SUBDIR}/{nama}.ko',
                          kembali):
@@ -343,10 +343,10 @@ def injeksi(image_gz, folder_modul, intree=False):
         manifest_file = folder / 'manifest.json'
         if not manifest_file.exists():
             gagal(f'{manifest_file} tidak ada; langkah compile driver '
-                  '8189es/fs belum jalan atau gagal')
+                  '8189fs belum jalan atau gagal')
         manifest = json.loads(manifest_file.read_text())
         uts = manifest['utsrelease']
-        for nama in ('8189es', '8189fs'):
+        for nama in ('8189fs',):
             if not (folder / f'{nama}.ko').exists():
                 gagal(f'{nama}.ko tidak ada di {folder}')
     with tempfile.TemporaryDirectory() as td:

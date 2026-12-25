@@ -1,8 +1,8 @@
 #!/bin/sh
 # DzaWrt: muat hanya driver WiFi internal yang cocok ID hardware.
-# RTL8189ES SDIO 024c:8179, RTL8189FS SDIO 024c:f179,
-# RTL8188FU USB 0bda:f179. Driver saudara yang tidak cocok tidak
-# dimuat: probe SDIO/USB yang salah dapat memperlambat boot.
+# RTL8189FS SDIO 024c:f179 (HG680P pantat hitam),
+# RTL8188FU USB 0bda:f179 (pantat putih). Driver yang tidak cocok
+# tidak dimuat: probe SDIO/USB yang salah dapat memperlambat boot.
 #
 # Perbaikan3 (temuan hardware perbaikan2): sesudah boot log
 # /tmp/dzawrt-wifi-driver.log tidak ada sama sekali, padahal
@@ -57,7 +57,6 @@ pindai() {
         [ -e "$d/vendor" ] || continue
         id="$(cat "$d/vendor" 2>/dev/null):$(cat "$d/device" 2>/dev/null)"
         case "$id" in
-            0x024c:0x8179) load 8189es "RTL8189ES $id"; found=1 ;;
             0x024c:0xf179) load 8189fs "RTL8189FS $id"; found=1 ;;
         esac
     done

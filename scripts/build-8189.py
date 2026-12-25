@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
-"""Compile driver WiFi RTL8189ES/FS (8189es + 8189fs) mengikuti kernel.
+"""Compile driver WiFi RTL8189FS (8189fs) mengikuti kernel.
 
-Modul 8189es.ko/8189fs.ko (RTL8189ES/FS, SDIO) tidak ada di tarball
-kernel ophub/Flippy, jadi builder meng-compile-nya sendiri dari
-source publik berlisensi GPL-2.0 (jwrdegoede/rtl8189ES_linux: branch
-master untuk 8189es, branch rtl8189fs untuk 8189fs, commit + SHA256
+HG680P pantat hitam memakai RTL8189FS (SDIO 024c:f179). Modul
+8189fs.ko tidak ada di tarball kernel ophub/Flippy, jadi builder
+meng-compile-nya sendiri dari source publik berlisensi GPL-2.0
+(branch rtl8189fs repo upstream jwrdegoede, commit + SHA256
 archive terpaku di bawah) terhadap header kernel yang sama persis
 dengan kernel terpilih (sub-paket header-*.tar.gz di dalam tarball
 kernel upstream). Hasilnya vermagic sama persis dengan modul bawaan
 kernel itu; gerbang di sini membandingkannya dengan vermagic
 cfg80211.ko dari tarball yang sama dan menggagalkan build dengan
 pesan jelas bila tidak sama, alias SDIO salah, atau compile gagal.
-Tidak ada image yang diterbitkan sambil mengklaim dukungan RTL8189ES/FS
+Tidak ada image yang diterbitkan sambil mengklaim dukungan RTL8189FS
 didukung padahal drivernya tidak ikut.
 
 Dua penyesuaian header yang terbukti perlu di runner x86_64:
@@ -24,7 +24,7 @@ Dua penyesuaian header yang terbukti perlu di runner x86_64:
   di salinan header agar Makefile jatuh ke -falign-functions.
   Vermagic tidak berubah oleh penyesuaian ini.
 
-CONFIG_CONCURRENT_MODE dinonaktifkan di Makefile kedua driver
+CONFIG_CONCURRENT_MODE dinonaktifkan di Makefile driver
 sebelum compile: concurrent mode memunculkan dua PHY/interface
 dari satu chip dan AP OpenWrt freeze di HG680P pantat hitam
 (terbukti hardware 2026-12-25, K1b/K6 satu wlan0). Argumen
@@ -32,13 +32,12 @@ build asli dipertahankan persis: CONFIG_POWER_SAVING=n
 CONFIG_RTW_DEBUG=n CONFIG_80211W=y (tanpa argumen ini driver
 salah-compile power-saving ON dan tidak boot, K1).
 
-EXPORT_SYMBOL di kedua driver dinonaktifkan sebelum compile: kedua
-modul mengekspor simbol rtw_* yang sama dan tidak ada pemakai
-eksternalnya, jadi menonaktifkannya mencegah bentrok bila kedua
-modul termuat bersamaan; hanya chip yang benar-benar ada yang bind
-lewat ID SDIO-nya.
+EXPORT_SYMBOL di driver dinonaktifkan sebelum compile: tidak ada
+pemakai eksternal simbol rtw_* modul ini, jadi menonaktifkannya
+mencegah bentrok simbol dengan modul Realtek lain yang mungkin
+ikut termuat.
 
-Keluaran di folder --out: 8189es.ko, 8189fs.ko, manifest.json
+Keluaran di folder --out: 8189fs.ko, manifest.json
 (sumber/cabang/versi kernel, utsrelease, vermagic, SHA256 modul).
 Penanaman ke image dilakukan scripts/inject-8189-image.py sesudah
 packaging, karena packaging mengganti lib/modules.
@@ -50,14 +49,6 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 UA = {'User-Agent': 'DzaWrt-Builder-STB-HG680P'}
 # Source driver publik GPL-2.0, commit + SHA256 archive terpaku.
 DRIVER = {
-    '8189es': {
-        'commit': 'd4303dc9e9c7a61bf96dd3183645f365aedc8f0c',
-        'sha256': '544933e991b5499ff09b720351d7a74bb63bf38accab9ccb'
-                  '940c1f514be349bd',
-        'alias': 'sdio:c*v024Cd8179*',
-        'make': ('CONFIG_POWER_SAVING=n', 'CONFIG_RTW_DEBUG=n',
-                 'CONFIG_80211W=y'),
-    },
     '8189fs': {
         'commit': '13bbdbc750bfaa37ff47dff063edcc857fad0584',
         'sha256': '491dcdf85f1050fc75cf33058f5636bdf6d259852f8bd4c5'
@@ -71,7 +62,7 @@ REPO_DRIVER = 'jwrdegoede/rtl8189ES_linux'
 
 
 def gagal(pesan):
-    sys.exit(f'ERROR driver 8189es/fs: {pesan}')
+    sys.exit(f'ERROR driver 8189fs: {pesan}')
 
 
 def unduh(url, tujuan, sha256=None):
@@ -104,7 +95,7 @@ def asset_kernel(sumber, cabang):
     asset = cek.pilih_asset(data.get('assets', []), cabang)
     if asset is None:
         gagal(f'kernel {sumber} cabang {cabang} tidak ada di upstream; '
-              'driver 8189es/fs tidak bisa di-compile mengikuti kernel '
+              'driver 8189fs tidak bisa di-compile mengikuti kernel '
               'yang tidak ada. Pilih cabang kernel lain.')
     return asset
 
@@ -128,7 +119,7 @@ def siapkan_header(tarball, kerja):
         modules_m = anggota_tar(tar, r'/modules-[^/]+\.tar\.gz$')
         if header_m is None:
             gagal('tarball kernel tidak membawa sub-paket header-*.tar.gz; '
-                  'driver 8189es/fs tidak bisa di-compile mengikuti '
+                  'driver 8189fs tidak bisa di-compile mengikuti '
                   'kernel ini. Pilih sumber/cabang kernel lain.')
         if modules_m is None:
             gagal('tarball kernel tidak membawa sub-paket modules-*.tar.gz')
@@ -190,7 +181,7 @@ def sesuaikan_header(header):
 
 
 def nonaktifkan_export_symbol(folder):
-    """Hapus baris EXPORT_SYMBOL* agar dua modul tidak bentrok simbol."""
+    """Hapus baris EXPORT_SYMBOL* agar simbol rtw_* tidak bentrok."""
     diubah = 0
     for path in folder.rglob('*'):
         if path.suffix not in ('.c', '.h') or not path.is_file():
@@ -262,7 +253,7 @@ def compile_driver(nama, info, header, kerja, keluar):
     data = ko.read_bytes()
     if b'__ksymtab' in data:
         gagal(f'{nama}.ko masih mengekspor simbol (__ksymtab ada); '
-              'risiko bentrok rtw_* antar modul')
+              'risiko bentrok simbol rtw_*')
     alias = re.findall(rb'alias=([^\x00]+)', data)
     alias = [a.decode(errors='replace') for a in alias]
     if info['alias'] not in alias:
@@ -320,7 +311,7 @@ def main(argv=None):
     }
     (keluar / 'manifest.json').write_text(
         json.dumps(manifest, indent=2) + '\n')
-    print(f'Driver 8189es/fs siap di {keluar} untuk kernel {uts}')
+    print(f'Driver 8189fs siap di {keluar} untuk kernel {uts}')
     return 0
 
 

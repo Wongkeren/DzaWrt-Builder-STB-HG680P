@@ -115,7 +115,7 @@ for f in dist/*.img.gz; do
 done
 ls -lh dist
 for f in dist/*.img.gz; do gzip -t "$f"; done
-# Driver 8189es/fs: kernel 6.18 memakai 8189fs in-tree (compile
+# Driver 8189fs: kernel 6.18 memakai 8189fs in-tree (compile
 # eksternal gagal API cfg80211), kernel lain ditanam hasil compile
 # noconcurrent. Keduanya postprocess sama: autoload pengganggu
 # dihapus, alias SDIO dinetralkan, depmod diregenerasi, DTB 50MHz.
@@ -127,7 +127,7 @@ if [ "$wifi_internal" = "true" ] && [ "${DZA_SKIP_8189:-}" != "1" ]; then
       python3 "$(dirname "$0")/inject-8189-image.py" --intree dist/*.img.gz
       ;;
     *)
-      echo "Tanam driver RTL8189ES/FS noconcurrent ke image..."
+      echo "Tanam driver RTL8189FS noconcurrent ke image..."
       python3 "$(dirname "$0")/inject-8189-image.py" \
         --modules "${DZA_8189_DIR:-wifi-8189}" dist/*.img.gz
       ;;
@@ -186,8 +186,8 @@ if [ "$panel_dzawrt" = "true" ] || [ "$jarviswrt" = "true" ] || [ "$optimasi_sta
 fi
 if [ "$wifi_internal" = "true" ]; then
   tambah_update \
-    "Added internal Wi-Fi for RTL8188FU and RTL8189ES/FS: single-radio driver selection, direct hostapd DzaWrt access point bypassing netifd, and LuCI WiFi status." \
-    "Menambahkan Wi-Fi internal RTL8188FU dan RTL8189ES/FS: pemilih driver satu radio, access point DzaWrt hostapd langsung bypass netifd, dan status WiFi di LuCI."
+    "Added internal Wi-Fi for RTL8188FU and RTL8189FS: single-radio driver selection, direct hostapd DzaWrt access point bypassing netifd, and LuCI WiFi status." \
+    "Menambahkan Wi-Fi internal RTL8188FU dan RTL8189FS: pemilih driver satu radio, access point DzaWrt hostapd langsung bypass netifd, dan status WiFi di LuCI."
 else
   tambah_update \
     "Configured this image without internal Wi-Fi packages or the Wi-Fi startup patch." \
