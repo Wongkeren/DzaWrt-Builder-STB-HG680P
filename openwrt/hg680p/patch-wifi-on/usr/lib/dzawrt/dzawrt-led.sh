@@ -12,7 +12,7 @@ LEDS="$ROOT/sys/class/leds"
 GPIO="$ROOT/sys/class/gpio"
 PING="${DZAWRT_LED_PING:-ping}"
 INTERVAL="${DZAWRT_LED_INTERVAL:-10}"
-BLINK="${DZAWRT_LED_BLINK:-0.5}"
+BLINK="${DZAWRT_LED_BLINK:-1}"
 
 find_led() {
     # $1 = space-separated colour keywords, prints first match
@@ -116,7 +116,7 @@ blink_loop() {
     while :; do
         if online; then state=online; else state=offline; fi
         phase=1; n=0
-        while [ "$n" -lt $((INTERVAL * 2)) ]; do
+        while [ "$n" -lt "$INTERVAL" ]; do
             if [ "$state" = online ]; then
                 gpio_set "$RED_PIN" 0
                 gpio_set "$GREEN_PIN" "$phase"
