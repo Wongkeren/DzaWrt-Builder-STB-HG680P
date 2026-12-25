@@ -399,6 +399,7 @@ EOF
             'sleep 5 & echo $! > "$DZAWRT_WIFI_ROOT/tmp/dzawrt-wpa.pid"\n')
         iw = fake_bin(td, 'iw', iw_body)
         ip = fake_bin(td, 'ip', """#!/bin/sh
+echo "$@" >> "$DZAWRT_WIFI_ROOT/ip.log"
 case "$*" in
   *"addr show"*) echo '    inet 192.168.0.50/24 brd 192.168.0.255 scope global wlan0' ;;
 esac
@@ -498,6 +499,111 @@ exit 0
         assert "mode='ap'" in (td / 'etc/dzawrt/wifi.conf').read_text()
         print('PASS manager-sta-fallback-ap')
 
+
+    # --- Enable/Disable manual: status AKTIF, persisten reboot ---
+    # Tampilan: cukup AKTIF/NONAKTIF, tombol Enable/Disable.
+    js = (ROOT / 'openwrt/hg680p/patch-wifi-on/www/luci-static/'
+          'resources/view/dzawrt/wifi-status.js').read_text()
+    assert "'AKTIF'" in js and "'NONAKTIF'" in js
+    assert 'hostapd langsung' not in js
+    assert 'Enable WiFi' in js and 'Disable WiFi' in js
+    assert 'set_enabled' in js
+    acl = (ROOT / 'openwrt/hg680p/patch-wifi-on/usr/share/rpcd/acl.d/'
+           'luci-app-dzawrt-wifi.json').read_text()
+    assert 'set_enabled' in acl
+    print('PASS luci-aktif-enable-disable')
+
+    # rpcd set_enabled: config persisten + manager dipanggil;
+    # status saat disabled tidak pernah active.
+    with tempfile.TemporaryDirectory() as td:
+        td = pathlib.Path(td); env = rpcd_env(td)
+        iw = fake_bin(td, 'iw', """#!/bin/sh
+case "$*" in
+  *info*) printf 'Interface wlan0\n\tssid DzaWrt\n\ttype AP\n' ;;
+  *link*) echo 'Not connected.' ;;
+esac
+""")
+        ip = fake_bin(td, 'ip', '#!/bin/sh\nexit 0\n')
+        env.update(DZAWRT_IW_BIN=str(iw), DZAWRT_IP_BIN=str(ip),
+                   DZAWRT_HOSTAPD_CLI=str(td / 'tidak-ada'))
+        proc = subprocess.run(['sh', str(RPCD), 'call', 'set_enabled'],
+            env=env, input=json.dumps({'enabled': False}),
+            capture_output=True, text=True)
+        out = json.loads(proc.stdout)
+        assert out['ok'] and out['enabled'] is False, out
+        conf = (td / 'etc/dzawrt/wifi.conf').read_text()
+        assert "enabled='0'" in conf, conf
+        assert 'disable' in (td / 'manager.log').read_text()
+        proc = subprocess.run(['sh', str(RPCD), 'call', 'status'],
+                              env=env, capture_output=True, text=True)
+        st = json.loads(proc.stdout)
+        assert st['enabled'] is False and st['active'] is False, st
+        assert st['config']['enabled'] is False, st
+        proc = subprocess.run(['sh', str(RPCD), 'call', 'set_enabled'],
+            env=env, input=json.dumps({'enabled': True}),
+            capture_output=True, text=True)
+        out = json.loads(proc.stdout)
+        assert out['ok'] and out['enabled'] is True, out
+        assert "enabled='1'" in (td / 'etc/dzawrt/wifi.conf').read_text()
+        assert 'enable' in (td / 'manager.log').read_text()
+        proc = subprocess.run(['sh', str(RPCD), 'list'],
+                              env=env, capture_output=True, text=True)
+        assert 'set_enabled' in json.loads(proc.stdout)
+        print('PASS rpcd-set-enabled')
+
+    # Manager disable: hostapd berhenti, radio down, reboot tetap
+    # mati; enable menyalakan mode tersimpan lagi.
+    with tempfile.TemporaryDirectory() as td:
+        td = pathlib.Path(td); env = manager_env(td, IW_AP)
+        proc = subprocess.run(['sh', str(MANAGER), 'disable'], env=env,
+                              capture_output=True, text=True)
+        assert proc.returncode == 0, proc.stderr
+        assert "enabled='0'" in (td / 'etc/dzawrt/wifi.conf').read_text()
+        assert 'link set wlan0 down' in (td / 'ip.log').read_text()
+        # Simulasi reboot: start tidak menyalakan apa pun.
+        proc = subprocess.run(['sh', str(MANAGER), 'start'], env=env,
+                              capture_output=True, text=True)
+        assert proc.returncode == 0, proc.stderr
+        assert not (td / 'hostapd.log').exists(), 'WiFi menyala padahal disabled'
+        assert not (td / 'wpa.log').exists()
+        # Enable manual: mode AP tersimpan jalan lagi.
+        proc = subprocess.run(['sh', str(MANAGER), 'enable'], env=env,
+                              capture_output=True, text=True)
+        assert proc.returncode == 0, proc.stderr
+        assert "enabled='1'" in (td / 'etc/dzawrt/wifi.conf').read_text()
+        assert (td / 'hostapd.log').exists()
+        assert (td / 'etc/dzawrt-wifi-ap-stabil').exists()
+        print('PASS manager-disable-persisten-enable')
+
+    # Enable manual adalah retry eksplisit: marker anti hang-loop
+    # lama dibersihkan, AP dicoba lagi dengan penjaga yang sama.
+    with tempfile.TemporaryDirectory() as td:
+        td = pathlib.Path(td); env = manager_env(td, IW_AP)
+        (td / 'etc/dzawrt/wifi.conf').write_text(
+            "enabled='0'\nmode='ap'\n")
+        (td / 'etc/dzawrt-wifi-ap-dicoba').write_text('')
+        (td / 'etc/dzawrt-wifi-ap-dimatikan').write_text('')
+        proc = subprocess.run(['sh', str(MANAGER), 'enable'], env=env,
+                              capture_output=True, text=True)
+        assert proc.returncode == 0, proc.stderr
+        assert (td / 'hostapd.log').exists()
+        assert not (td / 'etc/dzawrt-wifi-ap-dicoba').exists()
+        assert not (td / 'etc/dzawrt-wifi-ap-dimatikan').exists()
+        print('PASS manager-enable-retry-manual')
+
+    # Disable juga menghentikan mode client tersimpan; reboot
+    # tidak menyambung lagi.
+    with tempfile.TemporaryDirectory() as td:
+        td = pathlib.Path(td); env = manager_env(td, IW_STA_OK)
+        (td / 'etc/dzawrt/wifi.conf').write_text(
+            "enabled='0'\nmode='sta'\nsta_ssid='WiFiTetangga'\n"
+            "sta_encryption='none'\n")
+        proc = subprocess.run(['sh', str(MANAGER), 'start'], env=env,
+                              capture_output=True, text=True)
+        assert proc.returncode == 0, proc.stderr
+        assert not (td / 'wpa.log').exists(), 'client menyala padahal disabled'
+        assert 'link set wlan0 down' in (td / 'ip.log').read_text()
+        print('PASS manager-disabled-mode-client')
 
     print('Semua uji sandbox wifi-on lulus')
     return 0
