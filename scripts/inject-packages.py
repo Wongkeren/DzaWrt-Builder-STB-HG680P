@@ -141,7 +141,7 @@ INIT = """#!/bin/sh /etc/rc.common
 START=99
 STOP=10
 start() {
-  [ -f /root/dzawrt-packages/.installed ] && return 0
+  [ -f /etc/dzawrt-firstboot/packages.installed ] && return 0
   (
     exec 9>/tmp/dzawrt-firstboot.lock
     if ! flock -w "${DZAWRT_FLOCK_WAIT:-2700}" 9 2>/dev/null && \\
@@ -150,12 +150,14 @@ start() {
       echo "$(date) GAGAL ambil flock installer, dicoba lagi boot berikutnya" >> /root/dzawrt-packages/install.log
       exit 1
     fi
-    [ -f /root/dzawrt-packages/.installed ] && exit 0
+    [ -f /etc/dzawrt-firstboot/packages.installed ] && exit 0
     sleep "${DZAWRT_INSTALL_DELAY:-20}"; nice -n 10 timeout "${DZAWRT_INSTALL_TIMEOUT:-900}" /usr/libexec/dzawrt-firstboot-packages </dev/null 9>&-
     rc=$?
     if [ "$rc" = 0 ]; then
-      mkdir -p /root/dzawrt-packages
-      touch /root/dzawrt-packages/.installed
+      mkdir -p /etc/dzawrt-firstboot
+      touch /etc/dzawrt-firstboot/packages.installed
+      # Bersihkan sisa installer di /root sesudah sukses.
+      rm -rf /root/dzawrt-packages /root/dzawrt.sh
     else
       mkdir -p /root/dzawrt-packages
       echo "$(date) GAGAL pasang package rc=$rc, penanda tidak ditulis, dicoba lagi boot berikutnya" >> /root/dzawrt-packages/install.log

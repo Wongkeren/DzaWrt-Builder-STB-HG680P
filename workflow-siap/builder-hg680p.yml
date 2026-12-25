@@ -104,12 +104,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: python3 scripts/cek-kernel.py --sumber '${{ inputs.sumber_kernel }}' --kernel '${{ inputs.kernel }}'
       - name: Build RTL8189ES/FS Wi-Fi drivers for the selected kernel
-        if: ${{ inputs.wifi_internal }}
+        if: ${{ inputs.wifi_internal && inputs.kernel != '6.18.y' }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq gcc-aarch64-linux-gnu bc e2fsprogs btrfs-progs
+          sudo apt-get install -y -qq gcc-aarch64-linux-gnu bc e2fsprogs btrfs-progs kmod mtools
           python3 scripts/build-8189.py --sumber '${{ inputs.sumber_kernel }}' --kernel '${{ inputs.kernel }}' --out wifi-8189
       - name: Paketkan HG680P S905X
         uses: ophub/amlogic-s9xxx-openwrt@main
@@ -135,6 +135,7 @@ jobs:
             tinyfilemanager=${{ inputs.tinyfilemanager }} alat_tambahan=${{ inputs.alat_tambahan }}
             manajer_modem=${{ inputs.manajer_modem }}
         run: |
+          sudo apt-get install -y -qq e2fsprogs btrfs-progs kmod mtools
           V="$(cat rootfs.tar.gz.version)"
           echo "Versi OpenWrt persis hasil deteksi otomatis: $V"
           PILIHAN="$PILIHAN sumber_rootfs=$(cat rootfs.tar.gz.sumber)"

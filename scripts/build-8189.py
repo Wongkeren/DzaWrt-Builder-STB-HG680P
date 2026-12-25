@@ -24,6 +24,14 @@ Dua penyesuaian header yang terbukti perlu di runner x86_64:
   di salinan header agar Makefile jatuh ke -falign-functions.
   Vermagic tidak berubah oleh penyesuaian ini.
 
+CONFIG_CONCURRENT_MODE dinonaktifkan di Makefile kedua driver
+sebelum compile: concurrent mode memunculkan dua PHY/interface
+dari satu chip dan AP OpenWrt freeze di HG680P pantat hitam
+(terbukti hardware 2026-12-25, K1b/K6 satu wlan0). Argumen
+build asli dipertahankan persis: CONFIG_POWER_SAVING=n
+CONFIG_RTW_DEBUG=n CONFIG_80211W=y (tanpa argumen ini driver
+salah-compile power-saving ON dan tidak boot, K1).
+
 EXPORT_SYMBOL di kedua driver dinonaktifkan sebelum compile: kedua
 modul mengekspor simbol rtw_* yang sama dan tidak ada pemakai
 eksternalnya, jadi menonaktifkannya mencegah bentrok bila kedua
@@ -47,7 +55,8 @@ DRIVER = {
         'sha256': '544933e991b5499ff09b720351d7a74bb63bf38accab9ccb'
                   '940c1f514be349bd',
         'alias': 'sdio:c*v024Cd8179*',
-        'make': ('CONFIG_POWER_SAVING=n', 'CONFIG_RTW_DEBUG=n'),
+        'make': ('CONFIG_POWER_SAVING=n', 'CONFIG_RTW_DEBUG=n',
+                 'CONFIG_80211W=y'),
     },
     '8189fs': {
         'commit': '13bbdbc750bfaa37ff47dff063edcc857fad0584',
@@ -195,6 +204,31 @@ def nonaktifkan_export_symbol(folder):
     return diubah
 
 
+def nonaktifkan_concurrent_mode(folder):
+    """Comment -DCONFIG_CONCURRENT_MODE di Makefile driver.
+
+    Gagal jelas bila barisnya tidak ditemukan: image tidak boleh
+    terbit dengan driver concurrent yang terbukti freeze.
+    """
+    diubah = 0
+    for path in folder.rglob('Makefile*'):
+        if not path.is_file():
+            continue
+        teks = path.read_text(errors='replace')
+        baru, n = re.subn(
+            r'(?m)^(\s*[^#\n]*-DCONFIG_CONCURRENT_MODE[^\n]*)$',
+            r'# \1  # DzaWrt: concurrent mode OFF (satu radio)',
+            teks)
+        if n:
+            path.write_text(baru)
+            diubah += n
+    if not diubah:
+        gagal('baris -DCONFIG_CONCURRENT_MODE tidak ditemukan di '
+              'Makefile driver; concurrent mode tidak bisa '
+              'dinonaktifkan dengan pasti')
+    return diubah
+
+
 def compile_driver(nama, info, header, kerja, keluar):
     arsip = kerja / f'{nama}.tar.gz'
     url = (f'https://github.com/{REPO_DRIVER}/archive/'
@@ -210,8 +244,10 @@ def compile_driver(nama, info, header, kerja, keluar):
             m.name = bagian[1]
             tar.extract(m, sumber, filter='data')
     n = nonaktifkan_export_symbol(sumber)
+    c = nonaktifkan_concurrent_mode(sumber)
     print(f'{nama}: source {info["commit"][:12]} SHA256 cocok, '
-          f'{n} EXPORT_SYMBOL dinonaktifkan')
+          f'{n} EXPORT_SYMBOL dinonaktifkan, '
+          f'{c} baris CONFIG_CONCURRENT_MODE dinonaktifkan')
     cross = os.environ.get('CROSS_COMPILE', 'aarch64-linux-gnu-')
     if shutil.which(cross + 'gcc') is None:
         gagal(f'compiler {cross}gcc tidak ditemukan; pasang paket '
@@ -237,6 +273,8 @@ def compile_driver(nama, info, header, kerja, keluar):
             'sha256': hashlib.sha256(data).hexdigest(),
             'vermagic': vermagic_dari_ko(data),
             'alias': info['alias'],
+            'concurrent_mode': False,
+            'make': list(info['make']),
             'commit': info['commit']}
 
 

@@ -34,6 +34,10 @@ def buat_image(td):
     (modul / 'modules.dep').write_text(
         'kernel/net/wireless/cfg80211.ko: kernel/net/rfkill/rfkill.ko\n')
     (modul / 'modules.alias').write_text('alias platform:contoh contoh\n')
+    md = rootdir / 'etc/modules.d'
+    md.mkdir(parents=True)
+    for nama in ('8189es', '8189fs', 'rtl8188fu', 's9082c', 'ssv6051'):
+        (md / nama).write_text(nama + '\n')
     partisi = td / 'rootfs.img'
     ukuran_partisi = 32 * 1024 * 1024
     with open(partisi, 'wb') as f:
@@ -87,6 +91,8 @@ def main():
     assert build.DRIVER['8189fs']['alias'] == 'sdio:c*v024CdF179*'
     for info in build.DRIVER.values():
         assert len(info['commit']) == 40 and len(info['sha256']) == 64
+        assert info['make'] == ('CONFIG_POWER_SAVING=n',
+                                'CONFIG_RTW_DEBUG=n', 'CONFIG_80211W=y')
     assert build.vermagic_dari_ko(
         b'x\x00vermagic=' + VERMAGIC.encode() + b'\x00') == VERMAGIC
     print('PASS pin-driver-vermagic')
@@ -96,6 +102,11 @@ def main():
         (td / 'a.c').write_text(
             'int rtw_x;\nEXPORT_SYMBOL(rtw_x);\n'
             'EXPORT_SYMBOL_GPL(rtw_y);\nint lain;\n')
+        (td / 'Makefile').write_text(
+            'EXTRA_CFLAGS += -DCONFIG_CONCURRENT_MODE\n')
+        assert build.nonaktifkan_concurrent_mode(td) == 1
+        assert '# EXTRA_CFLAGS += -DCONFIG_CONCURRENT_MODE' in \
+            (td / 'Makefile').read_text()
         assert build.nonaktifkan_export_symbol(td) == 2
         isi = (td / 'a.c').read_text()
         assert 'EXPORT_SYMBOL(' not in isi and 'int lain;' in isi
@@ -148,15 +159,29 @@ def main():
                      str(partisi)], capture_output=True, text=True)
                 assert proc.returncode == 0 and kembali.exists()
                 assert VERMAGIC.encode() in kembali.read_bytes()
-            for berkas in ('modules.dep', 'modules.alias'):
-                kembali = td / berkas
+            kembali = td / 'modules.dep'
+            subprocess.run(
+                ['debugfs', '-R',
+                 f'dump /lib/modules/{UTS}/modules.dep {kembali}',
+                 str(partisi)], capture_output=True, text=True)
+            isi = kembali.read_text()
+            assert isi.count('8189es.ko') == 1, isi
+            assert isi.count('8189fs.ko') == 1, isi
+            # Alias SDIO dinetralkan: modules.alias bersih 8189,
+            # indeks .bin hasil depmod ada.
+            kembali = td / 'modules.alias'
+            subprocess.run(
+                ['debugfs', '-R',
+                 f'dump /lib/modules/{UTS}/modules.alias {kembali}',
+                 str(partisi)], capture_output=True, text=True)
+            assert '8189' not in kembali.read_text()
+            for binf in ('modules.dep.bin', 'modules.alias.bin'):
+                kembali = td / binf
                 subprocess.run(
                     ['debugfs', '-R',
-                     f'dump /lib/modules/{UTS}/{berkas} {kembali}',
+                     f'dump /lib/modules/{UTS}/{binf} {kembali}',
                      str(partisi)], capture_output=True, text=True)
-                isi = kembali.read_text()
-                assert isi.count('8189es') == 1, (berkas, isi)
-                assert isi.count('8189fs') == 1, (berkas, isi)
+                assert kembali.exists() and kembali.stat().st_size > 0
         print('PASS tanam-image-idempoten')
     else:
         print('LEWAT tanam-image: debugfs/mkfs.ext4 tidak ada')

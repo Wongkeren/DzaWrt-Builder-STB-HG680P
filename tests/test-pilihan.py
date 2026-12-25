@@ -469,9 +469,9 @@ def main():
     # 10. Teks publik tanpa kata terlarang, dan seluruh repo
     #     (di luar __pycache__) hanya berisi teks UTF-8.
     for path in ROOT.rglob('*'):
-        if path.is_file() and '__pycache__' not in str(path):
+        if path.is_file() and '__pycache__' not in str(path) and '.git' not in path.parts:
             path.read_bytes().decode('utf-8')
-        if path.is_file() and '__pycache__' not in str(path) and \
+        if path.is_file() and '__pycache__' not in str(path) and '.git' not in path.parts and \
                 path.suffix in ('.md', '.txt', '.yml', '.py', '.sh'):
             text = path.read_text(errors='ignore')
             for word in ('Far' + 'id', 'Cla' + 'ude', '\bAI\b'):

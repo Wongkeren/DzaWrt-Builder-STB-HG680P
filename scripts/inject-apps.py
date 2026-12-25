@@ -167,7 +167,7 @@ INIT_APPS = """#!/bin/sh /etc/rc.common
 START=99
 STOP=10
 start() {
-  [ -f /root/dzawrt-apps/.installed ] && return 0
+  [ -f /etc/dzawrt-firstboot/apps.installed ] && return 0
   (
     exec 9>/tmp/dzawrt-firstboot.lock
     if ! flock -w "${DZAWRT_FLOCK_WAIT:-2700}" 9 2>/dev/null && \\
@@ -176,12 +176,15 @@ start() {
       echo "$(date) GAGAL ambil flock installer, dicoba lagi boot berikutnya" >> /root/dzawrt-apps/install.log
       exit 1
     fi
-    [ -f /root/dzawrt-apps/.installed ] && exit 0
+    [ -f /etc/dzawrt-firstboot/apps.installed ] && exit 0
     sleep "${DZAWRT_INSTALL_DELAY:-20}"; nice -n 10 timeout "${DZAWRT_INSTALL_TIMEOUT:-900}" /usr/libexec/dzawrt-firstboot-apps </dev/null 9>&-
     rc=$?
     if [ "$rc" = 0 ]; then
-      mkdir -p /root/dzawrt-apps
-      touch /root/dzawrt-apps/.installed
+      mkdir -p /etc/dzawrt-firstboot
+      touch /etc/dzawrt-firstboot/apps.installed
+      # Bersihkan sisa installer di /root (catatan lapangan:
+      # jangan sampai ketinggalan). Gagal = folder tetap untuk retry.
+      rm -rf /root/dzawrt-apps /root/dzawrt.sh
     else
       mkdir -p /root/dzawrt-apps
       echo "$(date) GAGAL pasang aplikasi rc=$rc, penanda tidak ditulis, dicoba lagi boot berikutnya" >> /root/dzawrt-apps/install.log
@@ -196,7 +199,7 @@ INIT_WWAND = """#!/bin/sh /etc/rc.common
 START=99
 STOP=10
 start() {
-  [ -f /root/wwand-packages/.installed ] && return 0
+  [ -f /etc/dzawrt-firstboot/wwand.installed ] && return 0
   (
     exec 9>/tmp/dzawrt-firstboot.lock
     if ! flock -w "${DZAWRT_FLOCK_WAIT:-2700}" 9 2>/dev/null && \\
@@ -204,12 +207,14 @@ start() {
       echo "$(date) GAGAL ambil flock installer, dicoba lagi boot berikutnya" >> /root/wwand-install.log
       exit 1
     fi
-    [ -f /root/wwand-packages/.installed ] && exit 0
+    [ -f /etc/dzawrt-firstboot/wwand.installed ] && exit 0
     sleep "${DZAWRT_INSTALL_DELAY:-20}"; nice -n 10 timeout "${DZAWRT_INSTALL_TIMEOUT:-900}" /usr/libexec/dzawrt-firstboot-wwand </dev/null 9>&-
     rc=$?
     if [ "$rc" = 0 ]; then
-      mkdir -p /root/wwand-packages
-      touch /root/wwand-packages/.installed
+      mkdir -p /etc/dzawrt-firstboot
+      touch /etc/dzawrt-firstboot/wwand.installed
+      rm -rf /root/wwand-packages /root/dzawrt.sh
+      rm -f /root/wwand-install.log
     else
       echo "$(date) GAGAL pasang wwand rc=$rc, penanda tidak ditulis, dicoba lagi boot berikutnya" >> /root/wwand-install.log
     fi
