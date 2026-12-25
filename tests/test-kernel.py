@@ -18,6 +18,8 @@ def notes(pilihan, kernel="6.12.y"):
         img = pathlib.Path(td) / "openwrt_amlogic_s905x_k6.12.123.img.gz"
         with gzip.open(img, "wb") as f:
             f.write(b"DzaWrt")
+        with gzip.open(pathlib.Path(td) / "rootfs.tar.gz", "wb") as f:
+            f.write(b"rootfs-tiruan")
         env = {**os.environ, "PACKAGED_OUTPUTPATH": td,
                "DZA_SKIP_VERIFY_BOOT": "1", "DZA_SKIP_8189": "1"}
         proc = subprocess.run(
@@ -25,6 +27,13 @@ def notes(pilihan, kernel="6.12.y"):
              "25.12.7", kernel, "1536", pilihan],
             capture_output=True, text=True, cwd=td, env=env)
         assert proc.returncode == 0, proc.stderr
+        # Rootfs dibagikan sekalian: salinan bernama jelas di dist/
+        # dan tercantum di SHA256SUMS bersama image.
+        rootfs = (pathlib.Path(td) /
+                  "dist/dzawrt-hg680p-openwrt-25.12.7-rootfs.tar.gz")
+        assert rootfs.is_file(), list((pathlib.Path(td) / "dist").iterdir())
+        sums = (pathlib.Path(td) / "dist/SHA256SUMS.txt").read_text()
+        assert rootfs.name in sums and ".img.gz" in sums, sums
         return (pathlib.Path(td) / "dist/notes.md").read_text()
 
 
@@ -55,7 +64,9 @@ def main():
                   "scripts/cek-kernel.py --sumber",
                   "kernel_usage: ${{ inputs.sumber_kernel == 'flippy' "
                   "&& 'flippy' || 'stable' }}",
-                  "sumber_kernel=${{ inputs.sumber_kernel }}"):
+                  "sumber_kernel=${{ inputs.sumber_kernel }}",
+                  "DZA_ROOTFS=rootfs.tar.gz",
+                  "dist/*-rootfs.tar.gz dist/SHA256SUMS.txt"):
         assert wajib in wf, wajib
 
     # Workflow wajib YAML valid: ${{ }} tanpa kutip di flow mapping
@@ -92,6 +103,8 @@ def main():
     assert "- Cabang kernel: `kernel=6.12.y`" in n
     assert "- [x] WiFi internal (`wifi_internal=true`)" in n
     assert "RTL8188FU and RTL8189FS" in n
+    assert "armsr/armv8 rootfs" in n
+    assert "dzawrt-hg680p-openwrt-25.12.7-rootfs.tar.gz" in n
 
     n = notes("sumber_kernel=ophub wifi_internal=true")
     cek_format(n, "# DzaWrt HG680P \u2014 OpenWrt 25.12.7 "
