@@ -663,6 +663,258 @@ esac
         assert 'link set wlan0 down' in (td / 'ip.log').read_text()
         print('PASS manager-disabled-mode-client')
 
+    # --- Mode client terbukti hardware tapi LuCI NONAKTIF/AP ---
+    # Config sta, iw info managed+SSID tanpa channel, iw link
+    # Connected, IP DHCP ada, socket hostapd basi ada: status
+    # harus AKTIF/Client/SSID/channel/IP, hostapd_cli tidak
+    # dipanggil, upstream AP tidak dihitung client.
+    with tempfile.TemporaryDirectory() as td:
+        td = pathlib.Path(td); env = rpcd_env(td)
+        iw = fake_bin(td, 'iw', """#!/bin/sh
+case "$*" in
+  *info*) printf 'Interface wlan0\n\taddr 10:dc:4a:e8:3f:7d\n\tssid Toko Berkah\n\ttype managed\n\ttxpower 12.00 dBm\n' ;;
+  *link*) printf 'Connected to aa:bb:cc:dd:ee:ff (on wlan0)\n\tSSID: Toko Berkah\n\tfreq: 2437\n\tsignal: -54 dBm\n' ;;
+  *station*) printf 'Station aa:bb:cc:dd:ee:ff (on wlan0)\n\tsignal: \t-54 dBm\n' ;;
+esac
+""")
+        ip = fake_bin(td, 'ip', """#!/bin/sh
+echo '    inet 192.168.0.50/24 brd 192.168.0.255 scope global wlan0'
+""")
+        hcli = fake_bin(td, 'hostapd_cli',
+            '#!/bin/sh\necho dipanggil >> "$DZAWRT_WIFI_ROOT/hcli.log"\nexit 1\n')
+        ctrl = td / 'ctrl'; ctrl.mkdir(); (ctrl / 'wlan0').write_text('')
+        (td / 'etc/dzawrt/wifi.conf').write_text(
+            "enabled='1'\nmode='sta'\nsta_ssid='Toko Berkah'\n"
+            "sta_encryption='psk2'\nsta_interface='wwan'\nsta_channel='6'\n")
+        env.update(DZAWRT_IW_BIN=str(iw), DZAWRT_IP_BIN=str(ip),
+                   DZAWRT_HOSTAPD_CLI=str(hcli),
+                   DZAWRT_HOSTAPD_CTRL=str(ctrl))
+        proc = subprocess.run(['sh', str(RPCD), 'call', 'status'],
+                              env=env, capture_output=True, text=True)
+        assert proc.returncode == 0, proc.stderr
+        st = json.loads(proc.stdout)
+        assert st['active'] is True and st['mode'] == 'sta', st
+        assert st['ssid'] == 'Toko Berkah' and st['channel'] == '6', st
+        assert st['clients'] == 0 and st['stations'] == [], st
+        assert st['sta']['connected'] is True, st
+        assert st['sta']['ip'] == '192.168.0.50', st
+        assert st['sta']['interface'] == 'wwan', st
+        assert st['config']['sta_interface'] == 'wwan', st
+        assert not (td / 'hcli.log').exists(), 'hostapd_cli basi dipanggil'
+        print('PASS rpcd-status-client-aktif')
+
+    # Scan vendor: tanpa freq (DS Parameter), freq GHz, enkripsi
+    # WPA/WPA2 campuran/SAE/transition/WEP terbaca akurat.
+    with tempfile.TemporaryDirectory() as td:
+        td = pathlib.Path(td); env = rpcd_env(td)
+        iw = fake_bin(td, 'iw', """#!/bin/sh
+cat <<'EOF'
+BSS aa:aa:aa:aa:aa:01(on wlan0)
+\tsignal: -54.00 dBm
+\tSSID: Campuran
+\tDS Parameter set: channel 6
+\tRSN:\t * Version: 1
+\t\t * Authentication suites: PSK
+\tWPA:\t * Version: 1
+\t\t * Authentication suites: PSK
+BSS aa:aa:aa:aa:aa:02(on wlan0)
+\tfreq: 2.412 GHz
+\tsignal: -60.00 dBm
+\tSSID: WPA3Saja
+\tRSN:\t * Version: 1
+\t\t * Authentication suites: SAE
+BSS aa:aa:aa:aa:aa:03(on wlan0)
+\tfreq: 2417
+\tsignal: -65.00 dBm
+\tSSID: Transisi
+\tRSN:\t * Version: 1
+\t\t * Authentication suites: PSK SAE
+BSS aa:aa:aa:aa:aa:04(on wlan0)
+\tfreq: 2422
+\tsignal: -70.00 dBm
+\tcapability: ESS Privacy ShortPreamble (0x0031)
+\tSSID: LamaWEP
+BSS aa:aa:aa:aa:aa:05(on wlan0)
+\tfreq: 2427
+\tsignal: -75.00 dBm
+\tSSID: WPASaja
+\tWPA:\t * Version: 1
+\t\t * Authentication suites: PSK
+EOF
+""")
+        env.update(DZAWRT_IW_BIN=str(iw))
+        proc = subprocess.run(['sh', str(RPCD), 'call', 'scan'],
+                              env=env, capture_output=True, text=True)
+        assert proc.returncode == 0, proc.stderr
+        nets = {n['ssid']: n for n in json.loads(proc.stdout)['networks']}
+        assert nets['Campuran']['channel'] == '6', nets
+        assert nets['Campuran']['encryption'] == 'psk-mixed', nets
+        assert nets['WPA3Saja']['channel'] == '1', nets
+        assert nets['WPA3Saja']['encryption'] == 'sae', nets
+        assert nets['Transisi']['encryption'] == 'sae-mixed', nets
+        assert nets['LamaWEP']['encryption'] == 'wep', nets
+        assert nets['WPASaja']['encryption'] == 'psk', nets
+        print('PASS rpcd-scan-channel-enkripsi')
+
+    # Enkripsi diperbanyak + nama interface manual + validasi SAE.
+    with tempfile.TemporaryDirectory() as td:
+        td = pathlib.Path(td); env = rpcd_env(td)
+        iw = fake_bin(td, 'iw', '#!/bin/sh\nexit 0\n')  # tanpa SAE
+        uci = fake_bin(td, 'uci', """#!/bin/sh
+case "$*" in
+  *"get network.wwan.device"*) echo eth0 ;;
+  *"get network.wwan"*) echo interface ;;
+esac
+exit 0
+""")
+        env.update(DZAWRT_IW_BIN=str(iw), DZAWRT_UCI_BIN=str(uci),
+                   DZAWRT_HOSTAPD_BIN=str(td / 'tidak-ada'),
+                   DZAWRT_WPA_BIN=str(td / 'tidak-ada'))
+        for enc in ('psk', 'psk-mixed'):
+            proc = subprocess.run(['sh', str(RPCD), 'call', 'set_ap'],
+                env=env, input=json.dumps({'ssid': 'RumahKu', 'channel': 6,
+                    'encryption': enc, 'key': 'rahasia123'}),
+                capture_output=True, text=True)
+            assert json.loads(proc.stdout)['ok'], (enc, proc.stdout)
+        # SAE ditolak jelas bila tidak didukung.
+        proc = subprocess.run(['sh', str(RPCD), 'call', 'set_ap'],
+            env=env, input=json.dumps({'ssid': 'RumahKu', 'channel': 6,
+                'encryption': 'sae', 'key': 'rahasia123'}),
+            capture_output=True, text=True)
+        assert 'WPA3-SAE tidak didukung' in json.loads(proc.stdout)['error']
+        # Nama interface tidak valid / sudah dipakai ditolak.
+        for iface in ('1wwan', 'nama iface', 'lan', 'wwan'):
+            proc = subprocess.run(['sh', str(RPCD), 'call', 'set_sta'],
+                env=env, input=json.dumps({'ssid': 'Toko Berkah',
+                    'encryption': 'psk2', 'key': 'rahasia123',
+                    'interface': iface, 'channel': 6}),
+                capture_output=True, text=True)
+            assert 'error' in json.loads(proc.stdout), (iface, proc.stdout)
+        proc = subprocess.run(['sh', str(RPCD), 'call', 'set_sta'],
+            env=env, input=json.dumps({'ssid': 'Toko Berkah',
+                'encryption': 'psk-mixed', 'key': 'rahasia123',
+                'interface': 'clientku', 'channel': 6}),
+            capture_output=True, text=True)
+        out = json.loads(proc.stdout)
+        assert out['ok'] and out['interface'] == 'clientku', out
+        conf = (td / 'etc/dzawrt/wifi.conf').read_text()
+        assert "sta_interface='clientku'" in conf, conf
+        assert "sta_channel='6'" in conf, conf
+        assert "sta_encryption='psk-mixed'" in conf, conf
+        print('PASS rpcd-enkripsi-interface-validasi')
+
+    # SAE diterima bila iw phy mengiklankan SAE.
+    with tempfile.TemporaryDirectory() as td:
+        td = pathlib.Path(td); env = rpcd_env(td)
+        iw = fake_bin(td, 'iw', """#!/bin/sh
+case "$*" in *phy*) echo 'Supported commands: SAE' ;; esac
+exit 0
+""")
+        env.update(DZAWRT_IW_BIN=str(iw))
+        proc = subprocess.run(['sh', str(RPCD), 'call', 'set_sta'],
+            env=env, input=json.dumps({'ssid': 'WPA3Saja',
+                'encryption': 'sae', 'key': 'rahasia123',
+                'interface': 'wwan', 'channel': 1}),
+            capture_output=True, text=True)
+        assert json.loads(proc.stdout)['ok'], proc.stdout
+        print('PASS rpcd-sae-didukung')
+
+    # Manager: interface UCI client dibuat (dhcp/wlan0, zona wan),
+    # kembali AP menghapusnya bersih; enkripsi campuran/SAE di
+    # config hostapd/wpa.
+    def fake_uci(td):
+        return fake_bin(td, 'uci', """#!/bin/sh
+echo "$@" >> "$DZAWRT_WIFI_ROOT/uci.log"
+case "$1" in
+  -q)
+    case "$2" in
+      get)
+        case "$3" in
+          network.*.device)
+            n=$(echo "$3" | cut -d. -f2)
+            [ -f "$DZAWRT_WIFI_ROOT/uci-iface-$n" ] && echo wlan0 ;;
+          network.*)
+            n=$(echo "$3" | cut -d. -f2)
+            [ -f "$DZAWRT_WIFI_ROOT/uci-iface-$n" ] && echo interface ;;
+          "firewall.@zone[0].name") echo lan ;;
+          "firewall.@zone[1].name") echo wan ;;
+        esac ;;
+      batch)
+        while read -r line; do
+          echo "batch: $line" >> "$DZAWRT_WIFI_ROOT/uci.log"
+          case "$line" in
+            set\\ network.*=interface)
+              n=$(echo "$line" | cut -d. -f2 | cut -d= -f1)
+              : > "$DZAWRT_WIFI_ROOT/uci-iface-$n" ;;
+          esac
+        done ;;
+      delete)
+        n=$(echo "$3" | cut -d. -f2)
+        rm -f "$DZAWRT_WIFI_ROOT/uci-iface-$n" ;;
+    esac ;;
+esac
+exit 0
+""")
+
+    with tempfile.TemporaryDirectory() as td:
+        td = pathlib.Path(td); env = manager_env(td, IW_STA_OK)
+        env['DZAWRT_UCI_BIN'] = str(fake_uci(td))
+        (td / 'etc/dzawrt/wifi.conf').write_text(
+            "mode='sta'\nsta_ssid='WiFiTetangga'\n"
+            "sta_encryption='psk-mixed'\nsta_key='password-tetangga'\n"
+            "sta_interface='clientku'\nsta_channel='6'\n")
+        proc = subprocess.run(['sh', str(MANAGER), 'start'], env=env,
+                              capture_output=True, text=True)
+        assert proc.returncode == 0, proc.stderr
+        uci_log = (td / 'uci.log').read_text()
+        assert 'set network.clientku=interface' in uci_log, uci_log
+        assert "set network.clientku.proto='dhcp'" in uci_log, uci_log
+        assert "set network.clientku.device='wlan0'" in uci_log, uci_log
+        assert 'add_list firewall.@zone[1].network=clientku' in uci_log, uci_log
+        assert (td / 'uci-iface-clientku').exists()
+        wpa_conf = (td / 'tmp/dzawrt-wpa.conf').read_text()
+        assert 'proto=WPA RSN' in wpa_conf, wpa_conf
+        assert 'freq_list=2437' in wpa_conf, wpa_conf
+        # Kembali ke AP: interface client dihapus bersih.
+        proc = subprocess.run(['sh', str(MANAGER), 'ap'], env=env,
+                              capture_output=True, text=True)
+        assert proc.returncode == 0, proc.stderr
+        assert not (td / 'uci-iface-clientku').exists()
+        uci_log = (td / 'uci.log').read_text()
+        assert 'delete network.clientku' in uci_log, uci_log
+        assert 'del_list firewall.@zone[1].network=clientku' in uci_log, uci_log
+        print('PASS manager-interface-client-uci')
+
+    with tempfile.TemporaryDirectory() as td:
+        td = pathlib.Path(td); env = manager_env(td, IW_AP)
+        env['DZAWRT_UCI_BIN'] = str(fake_uci(td))
+        (td / 'etc/dzawrt/wifi.conf').write_text(
+            "mode='ap'\nap_ssid='RumahKu'\nap_channel='6'\n"
+            "ap_encryption='sae-mixed'\nap_key='rahasia123'\n")
+        proc = subprocess.run(['sh', str(MANAGER), 'start'], env=env,
+                              capture_output=True, text=True)
+        assert proc.returncode == 0, proc.stderr
+        conf = (td / 'tmp/dzawrt-hostapd.conf').read_text()
+        assert 'wpa_key_mgmt=WPA-PSK SAE' in conf, conf
+        assert 'ieee80211w=1' in conf, conf
+        assert 'sae_password=rahasia123' in conf, conf
+        print('PASS manager-ap-sae-mixed')
+
+    # LuCI: pilihan enkripsi lengkap, nama interface manual,
+    # konfirmasi dua langkah menyebut SSID + interface.
+    for want in ("'psk-mixed'", "'sae'", "'sae-mixed'", "'wep'",
+                 'Nama interface', 'staIface', 'Konfirmasi sambungkan',
+                 'Konfirmasi: mode AP dimatikan', 'staSsid.value',
+                 'encLabel(staEnc.value)'):
+        assert want in js, want
+    print('PASS luci-client-interface-konfirmasi')
+
+    # Tombol lihat/sembunyikan password AP + Client.
+    for want in ('passwordField(apKey)', 'passwordField(staKey)',
+                 'Lihat/sembunyikan password', "input.type = show ? 'text' : 'password'"):
+        assert want in js, want
+    print('PASS luci-password-eye')
+
     print('Semua uji sandbox wifi-on lulus')
     return 0
 
