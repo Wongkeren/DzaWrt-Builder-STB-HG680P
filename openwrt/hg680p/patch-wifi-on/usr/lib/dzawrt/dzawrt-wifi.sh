@@ -271,20 +271,40 @@ nat_cleanup() {
 }
 dns_setup() {
     # Google DNS only, not upstream DNS.
+    # Mode must be 644: under a restrictive umask the file
+    # landed 600 root and the ujail dnsmasq user could not read
+    # it, so DNS stayed REFUSED (hardware 2026-12-25). Write via
+    # a temp file with umask 022 + explicit chmod so a
+    # pre-existing 600 file is replaced, never truncated in
+    # place (truncation keeps the old mode). The caller then
+    # restarts dnsmasq (HUP/reload is not enough under ujail).
     dns_list="8.8.8.8 8.8.4.4"
     mkdir -p "$ROOT/tmp/resolv.conf.d" 2>/dev/null || true
-    {
+    chmod 755 "$ROOT/tmp/resolv.conf.d" 2>/dev/null || true
+    tmp="$RESOLV_AUTO.tmp"
+    ( umask 022
+      {
         echo "# dzawrt-wifi Google DNS for client mode"
         for d in $dns_list; do echo "nameserver $d"; done
-    } > "$RESOLV_AUTO" 2>/dev/null || true
+      } > "$tmp" ) 2>/dev/null || true
+    chmod 644 "$tmp" 2>/dev/null || true
+    mv "$tmp" "$RESOLV_AUTO" 2>/dev/null || true
+    chmod 644 "$RESOLV_AUTO" 2>/dev/null || true
     log "Google DNS for dnsmasq: $dns_list"
 }
 dns_cleanup() {
+    # AP/disable teardown; the caller restarts dnsmasq after.
     if [ -f "$RESOLV_AUTO" ] && grep -q 'dzawrt-wifi Google DNS' "$RESOLV_AUTO" 2>/dev/null; then
         rm -f "$RESOLV_AUTO" 2>/dev/null || true
+    elif [ -f "$RESOLV_AUTO" ]; then
+        # Not ours: leave content, keep it readable by the
+        # ujail dnsmasq user.
+        chmod 644 "$RESOLV_AUTO" 2>/dev/null || true
     fi
 }
 dnsmasq_restart() {
+    # Full restart, not reload/HUP: ujail dnsmasq only re-reads
+    # the resolvfile on restart (hardware 2026-12-25).
     [ -x "$ROOT$DNSMASQ_INIT" ] && "$ROOT$DNSMASQ_INIT" restart >> "$LOG" 2>&1 || \
     [ -x "$DNSMASQ_INIT" ] && [ -z "$ROOT" ] && "$DNSMASQ_INIT" restart >> "$LOG" 2>&1 || true
 }

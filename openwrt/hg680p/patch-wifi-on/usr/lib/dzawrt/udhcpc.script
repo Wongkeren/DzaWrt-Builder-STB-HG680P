@@ -7,29 +7,45 @@
 ROOT="${DZAWRT_WIFI_ROOT:-}"
 
 RESOLV_AUTO="$ROOT/tmp/resolv.conf.d/resolv.conf.auto"
-write_dns() {
-    # dnsmasq resolvfile: without upstream nameservers here it
-    # answers REFUSED locally even though direct DNS works
-    # (proven on hardware 2026-12-25, hotspot upstream).
-    # Google DNS only, not upstream DNS.
-    dns_list="8.8.8.8 8.8.4.4"
-    mkdir -p "$ROOT/tmp/resolv.conf.d" 2>/dev/null || true
-    tmp="$RESOLV_AUTO.tmp"
-    {
-        echo "# dzawrt-wifi Google DNS for client mode"
-        for d in $dns_list; do echo "nameserver $d"; done
-    } > "$tmp" 2>/dev/null || return 0
-    if cmp -s "$tmp" "$RESOLV_AUTO" 2>/dev/null; then
-        rm -f "$tmp"; return 0
-    fi
-    mv "$tmp" "$RESOLV_AUTO" 2>/dev/null || return 0
-    # Safe dnsmasq reload only (never network/firewall reload,
-    # netifd must not touch wlan0).
+dnsmasq_restart() {
+    # Full restart, not reload/HUP: dnsmasq runs under ujail and
+    # only re-reads the resolvfile (with a readable mode) on
+    # restart (proven on hardware 2026-12-25: chmod 644 + HUP
+    # still REFUSED, chmod 644 + restart answered). Never a
+    # network/firewall reload; netifd must not touch wlan0.
     if [ -x "$ROOT/etc/init.d/dnsmasq" ]; then
         "$ROOT/etc/init.d/dnsmasq" restart >/dev/null 2>&1 || true
     elif [ -z "$ROOT" ] && [ -x /etc/init.d/dnsmasq ]; then
         /etc/init.d/dnsmasq restart >/dev/null 2>&1 || true
     fi
+}
+write_dns() {
+    # dnsmasq resolvfile: without upstream nameservers here it
+    # answers REFUSED locally even though direct DNS works
+    # (proven on hardware 2026-12-25, hotspot upstream).
+    # Google DNS only, not upstream DNS.
+    # Mode must be 644: written under a restrictive umask the
+    # file landed 600 root and the ujail dnsmasq user could not
+    # read it, so it still answered REFUSED (hardware
+    # 2026-12-25). Force umask 022 + explicit chmod, and fix a
+    # pre-existing 600 file even when the content already matches.
+    dns_list="8.8.8.8 8.8.4.4"
+    mkdir -p "$ROOT/tmp/resolv.conf.d" 2>/dev/null || true
+    chmod 755 "$ROOT/tmp/resolv.conf.d" 2>/dev/null || true
+    tmp="$RESOLV_AUTO.tmp"
+    ( umask 022
+      {
+        echo "# dzawrt-wifi Google DNS for client mode"
+        for d in $dns_list; do echo "nameserver $d"; done
+      } > "$tmp" ) 2>/dev/null || return 0
+    chmod 644 "$tmp" 2>/dev/null || true
+    mode="$(stat -c %a "$RESOLV_AUTO" 2>/dev/null || echo '')"
+    if cmp -s "$tmp" "$RESOLV_AUTO" 2>/dev/null && [ "$mode" = 644 ]; then
+        rm -f "$tmp"; return 0
+    fi
+    mv "$tmp" "$RESOLV_AUTO" 2>/dev/null || return 0
+    chmod 644 "$RESOLV_AUTO" 2>/dev/null || true
+    dnsmasq_restart
 }
 
 case "$1" in
@@ -37,6 +53,12 @@ case "$1" in
         ip addr flush dev "$interface" 2>/dev/null || true
         if [ -f "$RESOLV_AUTO" ] && grep -q 'dzawrt-wifi Google DNS' "$RESOLV_AUTO" 2>/dev/null; then
             rm -f "$RESOLV_AUTO" 2>/dev/null || true
+            dnsmasq_restart
+        elif [ -f "$RESOLV_AUTO" ]; then
+            # Not ours: leave content, but keep it readable by
+            # the ujail dnsmasq user and let it re-read.
+            chmod 644 "$RESOLV_AUTO" 2>/dev/null || true
+            dnsmasq_restart
         fi
         ;;
     bound|renew)
