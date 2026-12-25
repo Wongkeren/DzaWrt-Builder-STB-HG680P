@@ -976,6 +976,25 @@ exit 0
 """))
         env['DZAWRT_NFT_BIN'] = str(fake_bin(td, 'nft',
             '#!/bin/sh\necho "$@" >> "$DZAWRT_WIFI_ROOT/nft.log"\n[ "$1" = -f ] && cat >> "$DZAWRT_WIFI_ROOT/nft.log" 2>/dev/null\nexit 0\n'))
+        # dnsmasq stub: catat argumen + mode resolv.conf.auto
+        # saat dipanggil, membuktikan chmod 644 sebelum restart
+        # (ujail dnsmasq tidak bisa baca file 600 -> REFUSED,
+        # terbukti hardware 2026-12-25).
+        (td / 'etc/init.d').mkdir(parents=True, exist_ok=True)
+        dnsmasq_stub = td / 'etc/init.d/dnsmasq'
+        dnsmasq_stub.write_text(
+            '#!/bin/sh\n'
+            'f="$DZAWRT_WIFI_ROOT/tmp/resolv.conf.d/resolv.conf.auto"\n'
+            'm=$(stat -c %a "$f" 2>/dev/null || echo absent)\n'
+            'echo "$1 mode=$m" >> "$DZAWRT_WIFI_ROOT/dnsmasq.log"\n')
+        dnsmasq_stub.chmod(0o755)
+        # File lama mode 600 isi sudah benar: harus diperbaiki
+        # jadi 644, bukan dipertahankan.
+        (td / 'tmp/resolv.conf.d').mkdir(parents=True, exist_ok=True)
+        old_resolv = td / 'tmp/resolv.conf.d/resolv.conf.auto'
+        old_resolv.write_text('# dzawrt-wifi Google DNS for client mode\n'
+                              'nameserver 8.8.8.8\nnameserver 8.8.4.4\n')
+        old_resolv.chmod(0o600)
         (td / 'tmp/dzawrt-sta-lease').write_text(
             'ip=192.168.1.216\nmask=255.255.255.0\n'
             'router=192.168.1.1\ndns=192.168.1.1 8.8.8.8\n')
@@ -983,8 +1002,11 @@ exit 0
             "mode='sta'\nsta_ssid='TokoBerkah'\n"
             "sta_encryption='psk2'\nsta_key='password-toko'\n"
             "sta_interface='wwan'\nsta_channel='4'\n")
-        proc = subprocess.run(['sh', str(MANAGER), 'start'], env=env,
-                              capture_output=True, text=True)
+        # umask ketat 077 seperti di hardware: file DNS tetap
+        # harus 644.
+        proc = subprocess.run(
+            ['sh', '-c', 'umask 077; exec sh "$1" start', 'sh',
+             str(MANAGER)], env=env, capture_output=True, text=True)
         assert proc.returncode == 0, proc.stderr
         uci_log = (td / 'uci.log').read_text()
         # Konflik subnet hanya peringatan, LAN tidak digeser.
@@ -1004,6 +1026,14 @@ exit 0
         assert 'nameserver 8.8.8.8' in resolv, resolv
         assert 'nameserver 8.8.4.4' in resolv, resolv
         assert 'nameserver 192.168.1.1' not in resolv, resolv
+        # Mode 644 (file lama 600 + umask 077) dan dnsmasq
+        # di-restart (bukan reload/HUP) sesudah chmod.
+        resolv_mode = oct((td / 'tmp/resolv.conf.d/resolv.conf.auto')
+                          .stat().st_mode & 0o777)
+        assert resolv_mode == '0o644', resolv_mode
+        dnsmasq_log = (td / 'dnsmasq.log').read_text()
+        assert 'restart mode=644' in dnsmasq_log, dnsmasq_log
+        assert 'reload' not in dnsmasq_log, dnsmasq_log
         # IP wlan0 tersimpan di data interface wwan.
         assert "set network.wwan.ipaddr='192.168.1.216'" in uci_log, uci_log
         assert "set network.wwan.dzawrt_ip='192.168.1.216'" in uci_log, uci_log
@@ -1015,6 +1045,10 @@ exit 0
         assert 'set network.lan.ipaddr' not in uci_log, uci_log
         assert not (td / 'tmp/resolv.conf.d/resolv.conf.auto').exists()
         assert 'delete table ip dzawrt_wifi' in (td / 'nft.log').read_text()
+        # Cleanup AP: dnsmasq di-restart lagi sesudah file DNS
+        # client dihapus.
+        dnsmasq_log = (td / 'dnsmasq.log').read_text()
+        assert 'restart mode=absent' in dnsmasq_log, dnsmasq_log
         print('PASS manager-client-internet-subnet-nat-dns')
 
 
@@ -1027,15 +1061,44 @@ exit 0
                    interface='wlan0', ip='192.168.43.50',
                    mask='255.255.255.0', router='192.168.43.1',
                    dns='192.168.43.1 8.8.8.8', broadcast='', domain='')
-        proc = subprocess.run(['sh', str(script), 'bound'], env=env,
-                              capture_output=True, text=True)
+        # dnsmasq stub + file lama 600 isi sudah benar, umask
+        # 077: mode harus jadi 644 lalu dnsmasq restart (ujail
+        # tidak bisa baca 600 -> REFUSED, hardware 2026-12-25).
+        (td / 'etc/init.d').mkdir(parents=True, exist_ok=True)
+        dnsmasq_stub = td / 'etc/init.d/dnsmasq'
+        dnsmasq_stub.write_text(
+            '#!/bin/sh\n'
+            'f="$DZAWRT_WIFI_ROOT/tmp/resolv.conf.d/resolv.conf.auto"\n'
+            'm=$(stat -c %a "$f" 2>/dev/null || echo absent)\n'
+            'echo "$1 mode=$m" >> "$DZAWRT_WIFI_ROOT/dnsmasq.log"\n')
+        dnsmasq_stub.chmod(0o755)
+        (td / 'tmp/resolv.conf.d').mkdir(parents=True, exist_ok=True)
+        old_resolv = td / 'tmp/resolv.conf.d/resolv.conf.auto'
+        old_resolv.write_text('# dzawrt-wifi Google DNS for client mode\n'
+                              'nameserver 8.8.8.8\nnameserver 8.8.4.4\n')
+        old_resolv.chmod(0o600)
+        proc = subprocess.run(
+            ['sh', '-c', 'umask 077; exec sh "$1" bound', 'sh',
+             str(script)], env=env, capture_output=True, text=True)
         assert proc.returncode == 0, proc.stderr
         resolv = (td / 'tmp/resolv.conf.d/resolv.conf.auto').read_text()
         assert 'nameserver 8.8.8.8' in resolv, resolv
         assert 'nameserver 8.8.4.4' in resolv, resolv
         assert 'nameserver 192.168.43.1' not in resolv, resolv
+        resolv_mode = oct(old_resolv.stat().st_mode & 0o777)
+        assert resolv_mode == '0o644', resolv_mode
+        dnsmasq_log = (td / 'dnsmasq.log').read_text()
+        assert 'restart mode=644' in dnsmasq_log, dnsmasq_log
+        assert 'reload' not in dnsmasq_log, dnsmasq_log
         lease = (td / 'tmp/dzawrt-sta-lease').read_text()
         assert 'dns=192.168.43.1 8.8.8.8' in lease, lease
+        # deconfig: file DNS client dihapus + dnsmasq restart.
+        proc = subprocess.run(['sh', str(script), 'deconfig'], env=env,
+                              capture_output=True, text=True)
+        assert proc.returncode == 0, proc.stderr
+        assert not old_resolv.exists()
+        dnsmasq_log = (td / 'dnsmasq.log').read_text()
+        assert 'restart mode=absent' in dnsmasq_log, dnsmasq_log
         print('PASS udhcpc-script-dns-upstream')
 
     print('Semua uji sandbox wifi-on lulus')
