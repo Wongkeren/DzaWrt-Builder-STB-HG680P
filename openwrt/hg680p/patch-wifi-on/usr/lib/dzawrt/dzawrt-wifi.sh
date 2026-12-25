@@ -15,7 +15,7 @@
 # when there is none), station falls back to AP mode so the user
 # can always reach LuCI over the DzaWrt SSID again.
 #
-# Usage: dzawrt-wifi.sh [start|apply|ap|sta|enable|disable|stop|ap-internet]
+# Usage: dzawrt-wifi.sh [start|apply|ap|sta|enable|disable|stop|ap-internet|reapply]
 # enabled=0 in the config keeps WiFi off across reboots until the
 # user enables it again from LuCI (manual Enable/Disable).
 ROOT="${DZAWRT_WIFI_ROOT:-}"
@@ -91,7 +91,7 @@ pid_alive() { [ -n "$1" ] && kill -0 "$1" 2>/dev/null; }
 read_pid() { cat "$1" 2>/dev/null; }
 
 
-# Client UCI interface (stock Join Network style): proto dhcp on
+# Client UCI interface (stock Join Network style): proto none on
 # device wlan0 so it shows in LuCI Interfaces and joins the wan
 # firewall zone. HARDWARE LESSON 2026-12-25: creating it BEFORE
 # association and running ifup + firewall reload made netifd
@@ -136,7 +136,7 @@ create_sta_interface() {
     sta_mask="$(lease_field mask)"; [ -n "$sta_mask" ] || sta_mask='255.255.255.0'
     "$UCI" -q batch <<EOF 2>>"$LOG"
 set network.$sta_interface=interface
-set network.$sta_interface.proto='dhcp'
+set network.$sta_interface.proto='none'
 set network.$sta_interface.device='wlan0'
 set network.$sta_interface.auto='0'
 set network.$sta_interface.ipaddr='$wan_ip'
@@ -164,7 +164,7 @@ EOF
     rm -f "$ROOT/etc/dzawrt-wifi-sta-iface-dicoba" 2>/dev/null || true
     sync 2>/dev/null || true
     # No ifup, no reload: netifd must not touch wlan0 (hang).
-    log "UCI client interface $sta_interface created after stable station (proto dhcp, device wlan0, auto=0, no ifup/reload)"
+    log "UCI client interface $sta_interface created after stable station (proto none, device wlan0, auto=0, no ifup/reload)"
     return 0
 }
 remove_sta_interface() {
@@ -821,6 +821,24 @@ case "${1:-start}" in
             rmdir "$lock" 2>/dev/null || true
         fi
         ;;
-    *) echo "usage: $0 [start|apply|ap|sta|enable|disable|stop|ap-internet]" >&2; exit 1 ;;
+    reapply)
+        # Firewall reload wiped our fw4 forward inserts (any LuCI
+        # Save & Apply on network/firewall/DHCP pages, package
+        # postinst, manual fw4 restart). Re-insert NAT +
+        # forwarding for the current mode; never touches radio.
+        if [ "$enabled" = 1 ]; then
+            mkdir -p "$ROOT/tmp" 2>/dev/null || true
+            lock="$ROOT/tmp/dzawrt-ap-internet.lock"; n=0
+            while ! mkdir "$lock" 2>/dev/null; do
+                n=$((n + 1)); [ "$n" -lt 30 ] || exit 0; sleep 1
+            done
+            case "$mode" in
+                sta) nat_setup wlan0 ;;
+                *)   setup_ap_internet ;;
+            esac
+            rmdir "$lock" 2>/dev/null || true
+        fi
+        ;;
+    *) echo "usage: $0 [start|apply|ap|sta|enable|disable|stop|ap-internet|reapply]" >&2; exit 1 ;;
 esac
 exit 0

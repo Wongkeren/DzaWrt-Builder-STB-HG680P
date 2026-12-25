@@ -1,0 +1,8 @@
+#!/bin/sh
+# A firewall reload (LuCI Save & Apply on any network/firewall/
+# DHCP page, package postinst, manual fw4 restart) rebuilds the
+# fw4 forward chain and wipes our inserted LAN forwarding rules.
+# Re-apply NAT + forwarding for the current WiFi mode. The
+# manager never touches the radio on this path.
+/usr/lib/dzawrt/dzawrt-wifi.sh reapply >/dev/null 2>&1 &
+exit 0
