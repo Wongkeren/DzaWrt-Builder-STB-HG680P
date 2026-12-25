@@ -151,6 +151,11 @@ jobs:
           cabang='${{ inputs.kernel }}'
           cabang="${cabang%.y}"
           V="$(cat rootfs.tar.gz.version)"
-          tag="hg680p-openwrt-$V-${{ inputs.sumber_kernel }}-${cabang}"
-          judul="HG680P OpenWrt $V ${{ inputs.sumber_kernel }} ${{ inputs.kernel }}"
+          if [ '${{ inputs.wifi_internal }}' = 'true' ]; then
+            wifi_label='WiFi ON'; wifi_tag='wifi-on'
+          else
+            wifi_label='WiFi OFF'; wifi_tag='wifi-off'
+          fi
+          tag="hg680p-openwrt-$V-${{ inputs.sumber_kernel }}-${cabang}-$wifi_tag"
+          judul="HG680P OpenWrt $V ${{ inputs.sumber_kernel }} ${{ inputs.kernel }} $wifi_label"
           bash scripts/publish-latest.sh "$tag" "$judul" dist/notes.md "hg680p-openwrt-$V-${{ inputs.sumber_kernel }}-" dist/*.img.gz dist/*-rootfs.tar.gz dist/SHA256SUMS.txt
