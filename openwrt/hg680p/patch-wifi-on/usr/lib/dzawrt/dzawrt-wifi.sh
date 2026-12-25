@@ -15,7 +15,7 @@
 # when there is none), station falls back to AP mode so the user
 # can always reach LuCI over the DzaWrt SSID again.
 #
-# Usage: dzawrt-wifi.sh [start|apply|ap|sta|enable|disable|stop]
+# Usage: dzawrt-wifi.sh [start|apply|ap|sta|enable|disable|stop|ap-internet]
 # enabled=0 in the config keeps WiFi off across reboots until the
 # user enables it again from LuCI (manual Enable/Disable).
 ROOT="${DZAWRT_WIFI_ROOT:-}"
@@ -235,13 +235,23 @@ mask_prefix() { # dotted netmask -> prefix, default 24
 lease_field() { # $1=key from udhcpc lease record
     [ -f "$LEASE_FILE" ] && sed -n "s/^$1=//p" "$LEASE_FILE" | head -1
 }
-nat_setup() {
+nat_setup() { # $1 = upstream device (wlan0 in client mode,
+    # whatever carries the default route in AP mode: modem,
+    # USB tethering, ethernet WAN, ...)
+    dev="$1"
+    case "$dev" in
+        ''|*[!A-Za-z0-9_.-]*)
+            log "NAT setup skipped, invalid upstream device '$dev'"
+            return 1 ;;
+    esac
     echo 1 > "$ROOT/proc/sys/net/ipv4/ip_forward" 2>/dev/null || true
-    if "$NFT" -f - >> "$LOG" 2>&1 <<'EOF'
+    mkdir -p "$ROOT/tmp" 2>/dev/null || true
+    echo "$dev" > "$ROOT/tmp/dzawrt-nat-dev" 2>/dev/null || true
+    if "$NFT" -f - >> "$LOG" 2>&1 <<EOF
 table ip dzawrt_wifi {
     chain postrouting {
         type nat hook postrouting priority 100; policy accept;
-        oifname "wlan0" masquerade
+        oifname "$dev" masquerade
     }
 }
 EOF
@@ -257,26 +267,27 @@ EOF
         # tagged with a comment so cleanup can find the
         # handles. No firewall/network reload, netifd never
         # touches wlan0. A manual firewall reload wipes these;
-        # they are re-inserted on the next client start.
+        # they are re-inserted on the next client/AP start and
+        # on iface ifup hotplug in AP mode.
         if "$NFT" list chain inet fw4 forward 2>/dev/null | grep -q 'dzawrt-wifi'; then
             log "LAN forwarding rules already in fw4 forward chain"
-        elif "$NFT" -f - >> "$LOG" 2>&1 <<'EOF'
-insert rule inet fw4 forward iifname "br-lan" oifname "wlan0" accept comment "dzawrt-wifi"
-insert rule inet fw4 forward iifname "wlan0" oifname "br-lan" ct state established,related accept comment "dzawrt-wifi"
+        elif "$NFT" -f - >> "$LOG" 2>&1 <<EOF
+insert rule inet fw4 forward iifname "br-lan" oifname "$dev" accept comment "dzawrt-wifi"
+insert rule inet fw4 forward iifname "$dev" oifname "br-lan" ct state established,related accept comment "dzawrt-wifi"
 EOF
         then
-            log "NAT masquerade out wlan0 + LAN forwarding inserted into fw4 forward chain"
+            log "NAT masquerade out $dev + LAN forwarding inserted into fw4 forward chain"
         else
             log "WARNING could not insert LAN forwarding into fw4 forward chain"
         fi
     else
-        "$IPTABLES" -t nat -C POSTROUTING -o wlan0 -j MASQUERADE 2>/dev/null || \
-            "$IPTABLES" -t nat -A POSTROUTING -o wlan0 -j MASQUERADE >> "$LOG" 2>&1 || true
-        "$IPTABLES" -C FORWARD -i br-lan -o wlan0 -j ACCEPT 2>/dev/null || \
-            "$IPTABLES" -A FORWARD -i br-lan -o wlan0 -j ACCEPT >> "$LOG" 2>&1 || true
-        "$IPTABLES" -C FORWARD -i wlan0 -o br-lan -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT 2>/dev/null || \
-            "$IPTABLES" -A FORWARD -i wlan0 -o br-lan -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT >> "$LOG" 2>&1 || true
-        log "NAT masquerade + LAN forwarding out wlan0 via iptables fallback"
+        "$IPTABLES" -t nat -C POSTROUTING -o "$dev" -j MASQUERADE 2>/dev/null || \
+            "$IPTABLES" -t nat -A POSTROUTING -o "$dev" -j MASQUERADE >> "$LOG" 2>&1 || true
+        "$IPTABLES" -C FORWARD -i br-lan -o "$dev" -j ACCEPT 2>/dev/null || \
+            "$IPTABLES" -A FORWARD -i br-lan -o "$dev" -j ACCEPT >> "$LOG" 2>&1 || true
+        "$IPTABLES" -C FORWARD -i "$dev" -o br-lan -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT 2>/dev/null || \
+            "$IPTABLES" -A FORWARD -i "$dev" -o br-lan -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT >> "$LOG" 2>&1 || true
+        log "NAT masquerade + LAN forwarding out $dev via iptables fallback"
     fi
 }
 nat_cleanup() {
@@ -287,9 +298,15 @@ nat_cleanup() {
         "$NFT" delete rule inet fw4 forward handle "$h" >> "$LOG" 2>&1 || true
     done
     "$NFT" delete table ip dzawrt_wifi >> "$LOG" 2>&1 || true
-    "$IPTABLES" -t nat -D POSTROUTING -o wlan0 -j MASQUERADE >> "$LOG" 2>&1 || true
-    "$IPTABLES" -D FORWARD -i br-lan -o wlan0 -j ACCEPT >> "$LOG" 2>&1 || true
-    "$IPTABLES" -D FORWARD -i wlan0 -o br-lan -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT >> "$LOG" 2>&1 || true
+    devs="wlan0"
+    [ -f "$ROOT/tmp/dzawrt-nat-dev" ] && \
+        devs="$devs $(cat "$ROOT/tmp/dzawrt-nat-dev" 2>/dev/null)"
+    for d in $devs; do
+        "$IPTABLES" -t nat -D POSTROUTING -o "$d" -j MASQUERADE >> "$LOG" 2>&1 || true
+        "$IPTABLES" -D FORWARD -i br-lan -o "$d" -j ACCEPT >> "$LOG" 2>&1 || true
+        "$IPTABLES" -D FORWARD -i "$d" -o br-lan -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT >> "$LOG" 2>&1 || true
+    done
+    rm -f "$ROOT/tmp/dzawrt-nat-dev" 2>/dev/null || true
 }
 dns_setup() {
     # Google DNS only, not upstream DNS.
@@ -358,10 +375,58 @@ restore_lan() {
     dnsmasq_restart
 }
 setup_client_network() {
-    nat_setup
+    nat_setup wlan0
     dns_setup
     subnet_warn_if_conflict
     dnsmasq_restart
+}
+
+# AP internet sharing: whatever carries the default route
+# (modem, phone USB tethering, ethernet WAN, ...) is shared to
+# AP/LAN clients the same way client mode shares wlan0: fw4
+# forward insert + NAT masquerade + Google DNS. The one
+# exception is a WiFi upstream: one radio cannot be station
+# and AP at the same time, so wlan0/br-lan defaults are
+# skipped. Called after AP proves stable and again on iface
+# ifup hotplug, because the upstream (tethering/modem) may
+# only appear after the AP is already up.
+default_dev() {
+    # First default-route device that can actually be an
+    # upstream. A stale client-mode default via wlan0 may
+    # still be listed first (metric 0) after switching to AP
+    # (hardware 2026-12-25: default via hotspot dev wlan0
+    # beat tethering usb0 metric 20 and AP clients had no
+    # internet), so skip wlan0/br-lan instead of taking the
+    # first line blindly.
+    "$IP" route show default 2>/dev/null | \
+        sed -n 's/.* dev \([^ ]*\).*/\1/p' | \
+        grep -v -e '^wlan0$' -e '^br-lan$' | head -1
+}
+clean_wlan0_addr() {
+    # Client teardown: udhcpc is killed, its deconfig never
+    # runs, so the lease IP and default route stay on wlan0.
+    # In AP mode that stale default (metric 0) wins over the
+    # real upstream (tethering/modem metric 20) and AP
+    # clients get no internet. Remove both; AP wlan0 is a
+    # bridge member and must not carry an IP.
+    n=0
+    while [ "$n" -lt 4 ] && \
+        "$IP" route del default dev wlan0 >> "$LOG" 2>&1; do
+        n=$((n + 1))
+    done
+    "$IP" addr flush dev wlan0 >> "$LOG" 2>&1 || true
+}
+setup_ap_internet() {
+    dev="$(default_dev)"
+    case "$dev" in
+        ''|wlan0|br-lan)
+            log "AP internet sharing skipped, no upstream default route (dev='$dev')"
+            return 0 ;;
+    esac
+    nat_setup "$dev"
+    dns_setup
+    dnsmasq_restart
+    log "AP internet sharing via upstream $dev"
 }
 
 
@@ -392,6 +457,7 @@ disable_wifi() {
     stop_all
     remove_sta_interface
     restore_lan
+    clean_wlan0_addr
     radio_down
     log "WiFi disabled manually (mode=$mode kept, stays off after reboot)"
 }
@@ -497,9 +563,12 @@ start_ap() {
     # AP mode has no client UCI interface; clean client NAT/DNS.
     remove_sta_interface
     restore_lan
-    # Already running (repeated hotplug): do not start twice.
+    # Already running (repeated hotplug): do not start twice,
+    # but re-apply AP internet sharing in case the upstream
+    # (modem/tethering) appeared after the AP came up.
     if pid_alive "$(read_pid "$HOSTAPD_PID")"; then
         log "hostapd already running, skipping"
+        setup_ap_internet
         return 0
     fi
     # Anti hang-loop: previous AP attempt never proved stable.
@@ -537,6 +606,7 @@ start_ap() {
     rm -f "$ROOT/etc/dzawrt-wifi-ap-stabil" 2>/dev/null || true
     : > "$ROOT/etc/dzawrt-wifi-ap-dicoba" 2>/dev/null || true
     sync 2>/dev/null || true
+    clean_wlan0_addr
     "$IP" link set wlan0 up >> "$LOG" 2>&1 || log "ip link set wlan0 up failed"
     log "starting hostapd directly on wlan0 (bypassing netifd), ssid=$ap_ssid channel=$ap_channel encryption=$ap_encryption"
     "$HOSTAPD" -B -P "$HOSTAPD_PID" "$HOSTAPD_RUN" >> "$LOG" 2>&1
@@ -544,6 +614,9 @@ start_ap() {
         log "hostapd failed to start, tried marker kept (next boot skips AP or restores backup)"
         return 0
     fi
+    # Share whatever upstream exists to AP clients right away;
+    # nft/DNS only, never touches the radio.
+    setup_ap_internet
     sleep "$PANTAU"
     load_conf
     if [ "$enabled" = 0 ]; then
@@ -735,6 +808,19 @@ case "${1:-start}" in
     enable) enable_wifi ;;
     disable) disable_wifi ;;
     stop) stop_all ;;
-    *) echo "usage: $0 [start|apply|ap|sta|enable|disable|stop]" >&2; exit 1 ;;
+    ap-internet)
+        # iface ifup hotplug: upstream may have just appeared.
+        # Only in AP mode; never touches the radio.
+        if [ "$enabled" = 1 ] && [ "$mode" = ap ]; then
+            mkdir -p "$ROOT/tmp" 2>/dev/null || true
+            lock="$ROOT/tmp/dzawrt-ap-internet.lock"; n=0
+            while ! mkdir "$lock" 2>/dev/null; do
+                n=$((n + 1)); [ "$n" -lt 30 ] || exit 0; sleep 1
+            done
+            setup_ap_internet
+            rmdir "$lock" 2>/dev/null || true
+        fi
+        ;;
+    *) echo "usage: $0 [start|apply|ap|sta|enable|disable|stop|ap-internet]" >&2; exit 1 ;;
 esac
 exit 0

@@ -1,0 +1,8 @@
+#!/bin/sh
+# AP internet sharing: an upstream interface (modem, phone USB
+# tethering, ethernet WAN) may come up after the DzaWrt AP.
+# Re-apply fw4 forwarding + NAT + DNS for AP clients. The
+# manager only acts in AP mode and never touches the radio.
+[ "$ACTION" = ifup ] || exit 0
+/usr/lib/dzawrt/dzawrt-wifi.sh ap-internet >/dev/null 2>&1 &
+exit 0

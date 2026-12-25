@@ -9,6 +9,7 @@ REQUIRED = (
     'etc/uci-defaults/99-zz-dzawrt-wifi-on',
     'etc/init.d/dzawrt-wifi-driver',
     'etc/init.d/dzawrt-led',
+    'etc/hotplug.d/iface/99-dzawrt-wifi-ap',
     'usr/lib/dzawrt/dzawrt-led.sh',
     'usr/lib/dzawrt/wifi-on.sh',
     'usr/lib/dzawrt/wifi-driver.sh',
@@ -116,7 +117,7 @@ def gate(rootfs_path):
                 sys.exit(f'Gerbang wifi-on gagal: {name} tidak executable')
             data = tar.extractfile(member).read()
             if name.endswith(('.sh', 'dzawrt-wifi-driver', 'dzawrt-led',
-                              '99-zz-dzawrt-wifi-on', 'dzawrt-wifi')):
+                              '99-zz-dzawrt-wifi-on', '99-dzawrt-wifi-ap', 'dzawrt-wifi')):
                 check = subprocess.run(['sh', '-n'], input=data,
                                        capture_output=True)
                 if check.returncode != 0:
