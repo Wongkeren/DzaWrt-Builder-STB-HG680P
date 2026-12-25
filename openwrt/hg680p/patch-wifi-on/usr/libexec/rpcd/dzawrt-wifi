@@ -1,46 +1,279 @@
 #!/bin/sh
-# Status AP hostapd langsung DzaWrt untuk LuCI. Hanya membaca
-# iw/hostapd_cli; TIDAK menyentuh UCI wireless/netifd (jalur
-# netifd mengunci driver 8189fs, terbukti hang di HG680P).
+# DzaWrt WiFi backend for LuCI (Network > WiFi DzaWrt).
+# Reads status from iw + DHCP leases and applies settings through
+# dzawrt-wifi.sh (hostapd / wpa_supplicant directly). It never
+# touches UCI wireless/netifd: that path locks the 8189fs vendor
+# driver and hangs the HG680P (proven 2026-12-25).
+#
+# Why the old status showed channel "-" and 0 clients: it relied
+# on hostapd_cli, which wpad-mbedtls does not ship (separate
+# hostapd-utils package), and on the channel line of
+# `iw dev wlan0 info`, which the vendor cfg80211 does not report.
+# Clients now come from `iw dev wlan0 station dump` (proven on
+# hardware) merged with /tmp/dhcp.leases; channel falls back to
+# hostapd_cli status, then to the configured AP channel.
+ROOT="${DZAWRT_WIFI_ROOT:-}"
 IW="${DZAWRT_IW_BIN:-iw}"
+IP="${DZAWRT_IP_BIN:-ip}"
 HOSTAPD_CLI="${DZAWRT_HOSTAPD_CLI:-hostapd_cli}"
 CTRL="${DZAWRT_HOSTAPD_CTRL:-/var/run/hostapd-dzawrt}"
+CONF="$ROOT/etc/dzawrt/wifi.conf"
+LEASES="${DZAWRT_DHCP_LEASES:-$ROOT/tmp/dhcp.leases}"
+MANAGER="$ROOT/usr/lib/dzawrt/dzawrt-wifi.sh"
 
 json_escape() {
-    printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'
+    printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g' | tr -d '\000-\037'
+}
+
+# Config defaults = proven K6 AP; file overrides.
+mode=ap; ap_ssid=DzaWrt; ap_channel=6; ap_encryption=none; ap_key=
+sta_ssid=; sta_encryption=none; sta_key=
+load_conf() {
+    mode=ap; ap_ssid=DzaWrt; ap_channel=6; ap_encryption=none; ap_key=
+    sta_ssid=; sta_encryption=none; sta_key=
+    [ -f "$CONF" ] && . "$CONF"
+}
+
+save_conf() {
+    mkdir -p "$ROOT/etc/dzawrt" 2>/dev/null || true
+    esc() { printf '%s' "$1" | sed "s/'/'\\\\''/g"; }
+    {
+        echo "# DzaWrt WiFi config. Managed from LuCI Network > WiFi DzaWrt."
+        echo "mode='$(esc "$mode")'"
+        echo "ap_ssid='$(esc "$ap_ssid")'"
+        echo "ap_channel='$(esc "$ap_channel")'"
+        echo "ap_encryption='$(esc "$ap_encryption")'"
+        echo "ap_key='$(esc "$ap_key")'"
+        echo "sta_ssid='$(esc "$sta_ssid")'"
+        echo "sta_encryption='$(esc "$sta_encryption")'"
+        echo "sta_key='$(esc "$sta_key")'"
+    } > "$CONF.tmp" && mv "$CONF.tmp" "$CONF"
+    chmod 600 "$CONF" 2>/dev/null || true
+    sync 2>/dev/null || true
+}
+
+# Apply in background: stop old mode, start new one. The manager
+# monitors stability and falls back on failure, so rpcd returns
+# immediately and LuCI stays responsive.
+apply_bg() {
+    if [ -n "$ROOT" ]; then
+        "$MANAGER" stop >/dev/null 2>&1
+        "$MANAGER" start >/dev/null 2>&1 &
+    else
+        ( "$MANAGER" stop; "$MANAGER" start ) >/dev/null 2>&1 &
+    fi
+}
+
+lease_field() {
+    # $1 = MAC (any case), $2 = field (3=IP, 4=hostname)
+    [ -f "$LEASES" ] || return 0
+    awk -v mac="$(printf '%s' "$1" | tr 'A-F' 'a-f')" -v f="$2" \
+        'tolower($2) == mac { print $f; exit }' "$LEASES" 2>/dev/null
 }
 
 status() {
+    load_conf
     info="$("$IW" dev wlan0 info 2>/dev/null)"
     ssid="$(printf '%s\n' "$info" | sed -n 's/^[[:space:]]*ssid //p' | head -1)"
     channel="$(printf '%s\n' "$info" | sed -n 's/^[[:space:]]*channel \([0-9]*\).*/\1/p' | head -1)"
+    freq="$(printf '%s\n' "$info" | sed -n 's/.*(\([0-9]*\) MHz).*/\1/p' | head -1)"
     type="$(printf '%s\n' "$info" | sed -n 's/^[[:space:]]*type //p' | head -1)"
     txpower="$(printf '%s\n' "$info" | sed -n 's/^[[:space:]]*txpower //p' | head -1)"
-    clients=0
-    stations=""
-    if [ -S "$CTRL/wlan0" ] || [ -e "$CTRL/wlan0" ]; then
-        stations="$("$HOSTAPD_CLI" -p "$CTRL" -i wlan0 all_sta 2>/dev/null | grep -E '^([0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}$')"
-        [ -n "$stations" ] && clients="$(printf '%s\n' "$stations" | wc -l | tr -d ' ')"
+
+    # Clients from iw station dump (proven), signal included.
+    stations="$("$IW" dev wlan0 station dump 2>/dev/null | awk '
+        /^Station / { if (mac != "") print mac, sig; mac=$2; sig="" }
+        /signal:/ { sig=$2 }
+        END { if (mac != "") print mac, sig }
+    ')"
+    # Fallback/merge: hostapd_cli all_sta when available.
+    if [ -z "$stations" ] && { [ -S "$CTRL/wlan0" ] || [ -e "$CTRL/wlan0" ]; }; then
+        stations="$("$HOSTAPD_CLI" -p "$CTRL" -i wlan0 all_sta 2>/dev/null | \
+            grep -E '^([0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}$' | \
+            awk '{ print $1, "" }')"
     fi
+    clients=0
+    [ -n "$stations" ] && clients="$(printf '%s\n' "$stations" | wc -l | tr -d ' ')"
+
+    # Channel fallback chain: hostapd_cli status, then config.
+    if [ -z "$channel" ] && [ "$type" = "AP" ]; then
+        if [ -S "$CTRL/wlan0" ] || [ -e "$CTRL/wlan0" ]; then
+            channel="$("$HOSTAPD_CLI" -p "$CTRL" -i wlan0 status 2>/dev/null | \
+                sed -n 's/^channel=//p' | head -1)"
+        fi
+        [ -n "$channel" ] || channel="$ap_channel"
+    fi
+
+    # Station link state.
+    link="$("$IW" dev wlan0 link 2>/dev/null)"
+    sta_connected=false; sta_bssid=""; sta_signal=""
+    if printf '%s\n' "$link" | grep -q '^Connected to'; then
+        sta_connected=true
+        sta_bssid="$(printf '%s\n' "$link" | sed -n 's/^Connected to \([0-9a-fA-F:]*\).*/\1/p' | head -1)"
+        [ -n "$ssid" ] || ssid="$(printf '%s\n' "$link" | sed -n 's/^[[:space:]]*SSID: //p' | head -1)"
+        [ -n "$freq" ] || freq="$(printf '%s\n' "$link" | sed -n 's/^[[:space:]]*freq: //p' | head -1)"
+        sta_signal="$(printf '%s\n' "$link" | sed -n 's/^[[:space:]]*signal: \([-0-9]*\).*/\1/p' | head -1)"
+        if [ -z "$channel" ] && [ -n "$freq" ]; then
+            channel=$(( (freq - 2407) / 5 ))
+            [ "$freq" = 2484 ] && channel=14
+        fi
+    fi
+    sta_ip="$("$IP" -4 addr show dev wlan0 2>/dev/null | \
+        sed -n 's/.*inet \([0-9.]*\)\/.*/\1/p' | head -1)"
+
     active=false
-    [ "$type" = "AP" ] && [ -n "$ssid" ] && active=true
-    printf '{"active":%s,"ssid":"%s","channel":"%s","type":"%s","txpower":"%s","clients":%s,"stations":[' \
-        "$active" "$(json_escape "$ssid")" "$(json_escape "$channel")" \
+    if [ "$type" = "AP" ] && [ -n "$ssid" ]; then active=true; fi
+    if [ "$sta_connected" = true ]; then active=true; fi
+
+    printf '{"active":%s,"mode":"%s","ssid":"%s","channel":"%s","freq":"%s","type":"%s","txpower":"%s","clients":%s,"stations":[' \
+        "$active" "$(json_escape "$mode")" "$(json_escape "$ssid")" \
+        "$(json_escape "$channel")" "$(json_escape "$freq")" \
         "$(json_escape "$type")" "$(json_escape "$txpower")" "$clients"
     first=1
-    for mac in $stations; do
-        [ "$first" = 1 ] || printf ','
+    printf '%s\n' "$stations" | while read -r mac sig; do
+        [ -n "$mac" ] || continue
+        host="$(lease_field "$mac" 4)"
+        ip="$(lease_field "$mac" 3)"
+        [ "$host" = "*" ] && host=""
+        printf '%s{"mac":"%s","hostname":"%s","ip":"%s","signal":"%s"}' \
+            "$([ "$first" = 1 ] || echo ,)" \
+            "$(json_escape "$mac")" "$(json_escape "$host")" \
+            "$(json_escape "$ip")" "$(json_escape "$sig")"
         first=0
-        printf '"%s"' "$(json_escape "$mac")"
+    done
+    printf '],"sta":{"connected":%s,"bssid":"%s","ssid":"%s","signal":"%s","ip":"%s"},' \
+        "$sta_connected" "$(json_escape "$sta_bssid")" \
+        "$(json_escape "$([ "$mode" = sta ] && echo "$ssid" || echo "$sta_ssid")")" \
+        "$(json_escape "$sta_signal")" "$(json_escape "$sta_ip")"
+    printf '"config":{"mode":"%s","ap_ssid":"%s","ap_channel":"%s","ap_encryption":"%s","ap_has_key":%s,"sta_ssid":"%s","sta_encryption":"%s","sta_has_key":%s}}\n' \
+        "$(json_escape "$mode")" "$(json_escape "$ap_ssid")" \
+        "$(json_escape "$ap_channel")" "$(json_escape "$ap_encryption")" \
+        "$([ -n "$ap_key" ] && echo true || echo false)" \
+        "$(json_escape "$sta_ssid")" "$(json_escape "$sta_encryption")" \
+        "$([ -n "$sta_key" ] && echo true || echo false)"
+}
+
+scan() {
+    # Parse iw scan: BSS, freq, signal, SSID, RSN/WPA presence.
+    out="$(timeout 20 "$IW" dev wlan0 scan 2>/dev/null)"
+    printf '{"networks":['
+    printf '%s\n' "$out" | awk '
+        function flush() {
+            if (ssid != "") printf "%s\t%s\t%s\t%s\t%s\n", ssid, freq, sig, enc, bssid
+            ssid=""; freq=""; sig=""; enc="none"; bssid=""
+        }
+        /^BSS / { flush(); bssid=$2; sub(/\(.*/, "", bssid) }
+        /freq:/ { freq=$2 }
+        /signal:/ { sig=$2 }
+        /SSID:/ { sub(/^[[:space:]]*SSID: /, ""); ssid=$0 }
+        /RSN:|WPA:/ { enc="psk2" }
+        END { flush() }
+    ' | sort -t "$(printf '\t')" -k3 -nr | head -30 | \
+    while IFS="$(printf '\t')" read -r ssid freq sig enc bssid; do
+        [ -n "$ssid" ] || continue
+        ch=""
+        case "$freq" in ''|*[!0-9]*) ;; *)
+            ch=$(( (freq - 2407) / 5 )); [ "$freq" = 2484 ] && ch=14 ;;
+        esac
+        printf '%s{"ssid":"%s","channel":"%s","freq":"%s","signal":"%s","encryption":"%s","bssid":"%s"}' \
+            "$([ -z "$done_first" ] || echo ,)" \
+            "$(json_escape "$ssid")" "$ch" "$(json_escape "$freq")" \
+            "$(json_escape "$sig")" "$enc" "$(json_escape "$bssid")"
+        done_first=1
     done
     printf ']}\n'
 }
 
+# --- input handling -------------------------------------------------
+# rpcd passes call arguments as JSON on stdin.
+read_args() {
+    args_json="$(cat)"
+    get_str() {
+        printf '%s' "$args_json" | jsonfilter -e "@.$1" 2>/dev/null
+    }
+}
+
+valid_ssid() {
+    [ -n "$1" ] && [ "${#1}" -le 32 ] || return 1
+    case "$1" in *'"'*|*'\'*|*'
+'*) return 1 ;; esac
+    return 0
+}
+valid_key() {
+    # $1 encryption, $2 key
+    [ "$1" = "none" ] && return 0
+    [ "${#2}" -ge 8 ] && [ "${#2}" -le 63 ] || return 1
+    case "$2" in *'"'*|*'\'*|*'
+'*) return 1 ;; esac
+    return 0
+}
+err() { printf '{"error":"%s"}\n' "$(json_escape "$1")"; exit 1; }
+
+set_ap() {
+    read_args; load_conf
+    new_ssid="$(get_str ssid)"
+    new_channel="$(get_str channel)"
+    new_enc="$(get_str encryption)"
+    new_key="$(get_str key)"
+    valid_ssid "$new_ssid" || err "SSID tidak valid (1-32 karakter)"
+    case "$new_channel" in ''|*[!0-9]*) err "Channel tidak valid" ;; esac
+    [ "$new_channel" -ge 1 ] && [ "$new_channel" -le 13 ] || err "Channel harus 1-13"
+    case "$new_enc" in none|psk2) ;; *) err "Enkripsi harus none atau psk2" ;; esac
+    # Empty key on psk2 keeps the stored key.
+    [ "$new_enc" = "psk2" ] && [ -z "$new_key" ] && new_key="$ap_key"
+    valid_key "$new_enc" "$new_key" || err "Password WPA2 harus 8-63 karakter"
+    ap_ssid="$new_ssid"; ap_channel="$new_channel"
+    ap_encryption="$new_enc"; ap_key="$new_key"
+    [ "$new_enc" = "none" ] && ap_key=""
+    mode=ap
+    save_conf; apply_bg
+    echo '{"ok":true,"mode":"ap"}'
+}
+
+set_sta() {
+    read_args; load_conf
+    new_ssid="$(get_str ssid)"
+    new_enc="$(get_str encryption)"
+    new_key="$(get_str key)"
+    valid_ssid "$new_ssid" || err "SSID tidak valid (1-32 karakter)"
+    case "$new_enc" in none|psk2) ;; *) err "Enkripsi harus none atau psk2" ;; esac
+    [ "$new_enc" = "psk2" ] && [ -z "$new_key" ] && [ "$new_ssid" = "$sta_ssid" ] && new_key="$sta_key"
+    valid_key "$new_enc" "$new_key" || err "Password WPA2 harus 8-63 karakter"
+    sta_ssid="$new_ssid"; sta_encryption="$new_enc"; sta_key="$new_key"
+    [ "$new_enc" = "none" ] && sta_key=""
+    mode=sta
+    # Fresh attempt: clear anti-lockout markers for this try.
+    rm -f "$ROOT/etc/dzawrt-wifi-sta-dicoba" "$ROOT/etc/dzawrt-wifi-sta-stabil" 2>/dev/null || true
+    save_conf; apply_bg
+    echo '{"ok":true,"mode":"sta"}'
+}
+
+set_mode() {
+    read_args; load_conf
+    new_mode="$(get_str mode)"
+    case "$new_mode" in
+        ap) mode=ap ;;
+        sta)
+            [ -n "$sta_ssid" ] || err "SSID client belum diatur"
+            rm -f "$ROOT/etc/dzawrt-wifi-sta-dicoba" "$ROOT/etc/dzawrt-wifi-sta-stabil" 2>/dev/null || true
+            mode=sta ;;
+        *) err "Mode harus ap atau sta" ;;
+    esac
+    save_conf; apply_bg
+    printf '{"ok":true,"mode":"%s"}\n' "$mode"
+}
+
 case "$1" in
-    list) echo '{"status":{}}' ;;
+    list)
+        echo '{"status":{},"scan":{},"set_ap":{"ssid":"str","channel":"int","encryption":"str","key":"str"},"set_sta":{"ssid":"str","encryption":"str","key":"str"},"set_mode":{"mode":"str"}}'
+        ;;
     call)
         case "$2" in
             status) status ;;
+            scan) scan ;;
+            set_ap) set_ap ;;
+            set_sta) set_sta ;;
+            set_mode) set_mode ;;
             *) echo '{"error":"unknown method"}'; exit 1 ;;
         esac
         ;;

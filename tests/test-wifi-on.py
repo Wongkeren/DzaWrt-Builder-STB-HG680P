@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Uji sandbox patch wifi-on K6: satu radio, config UCI disabled
 (AP hostapd langsung bypass netifd), sta tak diubah, hotplug."""
-import os, pathlib, subprocess, sys, tarfile, tempfile
+import io, json, os, pathlib, subprocess, sys, tarfile, tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 PATCH = ROOT / 'openwrt/hg680p/patch-wifi-on/usr/lib/dzawrt/wifi-on.sh'
@@ -189,8 +189,15 @@ wireless.default_radio2.disabled=1
         with tarfile.open(rootfs, 'w:gz') as tar:
             info = tarfile.TarInfo('etc/banner')
             info.size = 7
-            import io
             tar.addfile(info, io.BytesIO(b'DzaWrt\n'))
+            menu = json.dumps({
+                'admin/network/interfaces': {'title': 'Interfaces'},
+                'admin/network/wireless': {'title': 'Wireless'},
+            }).encode()
+            info = tarfile.TarInfo(
+                'usr/share/luci/menu.d/luci-mod-network.json')
+            info.size = len(menu)
+            tar.addfile(info, io.BytesIO(menu))
         proc = subprocess.run(
             [sys.executable, str(ROOT / 'scripts/inject-wifi-on.py'),
              str(rootfs)], capture_output=True, text=True)
@@ -213,6 +220,13 @@ wireless.default_radio2.disabled=1
         assert names['usr/lib/dzawrt/dzawrt-hostapd.sh'].mode & 0o111
         assert names['usr/libexec/rpcd/dzawrt-wifi'].mode & 0o111
         assert 'etc/dzawrt/hostapd.conf' in names
+        assert 'etc/dzawrt/wifi.conf' in names
+        assert names['usr/lib/dzawrt/dzawrt-wifi.sh'].mode & 0o111
+        with tarfile.open(rootfs, 'r:gz') as tar:
+            stock = json.loads(tar.extractfile(
+                'usr/share/luci/menu.d/luci-mod-network.json').read())
+        assert 'admin/network/wireless' not in stock, stock
+        assert 'admin/network/interfaces' in stock
         assert 'www/luci-static/resources/view/dzawrt/wifi-status.js' in names
         print('PASS tanam-rootfs-gerbang')
 
@@ -261,6 +275,229 @@ wireless.default_radio2.disabled=1
         assert proc.returncode == 0, proc.stderr
         assert not log.exists() or not log.read_text().strip()
         print('PASS driver-saudara-tidak-dimuat')
+
+    # --- Backend rpcd dzawrt-wifi: status/scan/set_* ---
+    RPCD = ROOT / 'openwrt/hg680p/patch-wifi-on/usr/libexec/rpcd/dzawrt-wifi'
+    MANAGER = ROOT / 'openwrt/hg680p/patch-wifi-on/usr/lib/dzawrt/dzawrt-wifi.sh'
+
+    def fake_bin(td, name, body):
+        f = td / name; f.write_text(body); f.chmod(0o755); return f
+
+    def rpcd_env(td):
+        (td / 'tmp').mkdir(exist_ok=True)
+        (td / 'etc/dzawrt').mkdir(parents=True, exist_ok=True)
+        (td / 'usr/lib/dzawrt').mkdir(parents=True, exist_ok=True)
+        # Manager tiruan: catat panggilan, jangan sentuh radio.
+        fake_bin(td / 'usr/lib/dzawrt', 'dzawrt-wifi.sh',
+                 '#!/bin/sh\necho "$@" >> "$DZAWRT_WIFI_ROOT/manager.log"\n')
+        # jsonfilter tiruan: baca JSON stdin, cetak @.field.
+        fake_bin(td, 'jsonfilter', """#!/usr/bin/env python3
+import json, sys
+data = json.load(sys.stdin)
+print(data.get(sys.argv[2][2:], ''))
+""")
+        env = dict(os.environ, DZAWRT_WIFI_ROOT=str(td),
+                   PATH=f"{td}:{os.environ['PATH']}")
+        return env
+
+    # Status AP: iw info vendor tanpa channel, client dari station
+    # dump + leases (kasus screenshot hardware: Oppo terhubung).
+    with tempfile.TemporaryDirectory() as td:
+        td = pathlib.Path(td); env = rpcd_env(td)
+        iw = fake_bin(td, 'iw', """#!/bin/sh
+case "$*" in
+  *info*) printf 'Interface wlan0\n\tssid DzaWrt\n\ttype AP\n\ttxpower 12.00 dBm\n' ;;
+  *station*) printf 'Station e6:aa:e7:11:54:ab (on wlan0)\n\tsignal: \t-63 dBm\n' ;;
+  *link*) echo 'Not connected.' ;;
+esac
+""")
+        ip = fake_bin(td, 'ip', '#!/bin/sh\nexit 0\n')
+        (td / 'tmp/dhcp.leases').write_text(
+            '1798223784 e6:aa:e7:11:54:ab 192.168.1.229 OPPO-Reno5-5G 01:e6\n')
+        env.update(DZAWRT_IW_BIN=str(iw), DZAWRT_IP_BIN=str(ip),
+                   DZAWRT_HOSTAPD_CLI=str(td / 'tidak-ada'))
+        proc = subprocess.run(['sh', str(RPCD), 'call', 'status'],
+                              env=env, capture_output=True, text=True)
+        assert proc.returncode == 0, proc.stderr
+        st = json.loads(proc.stdout)
+        assert st['active'] and st['ssid'] == 'DzaWrt', st
+        assert st['channel'] == '6', st  # fallback config, bukan "-"
+        assert st['clients'] == 1, st
+        assert st['stations'][0]['hostname'] == 'OPPO-Reno5-5G', st
+        assert st['stations'][0]['ip'] == '192.168.1.229', st
+        assert st['stations'][0]['signal'] == '-63', st
+        assert st['config']['ap_ssid'] == 'DzaWrt'
+        print('PASS rpcd-status-client-channel')
+
+    # Scan: parsing SSID/channel/sinyal/enkripsi.
+    with tempfile.TemporaryDirectory() as td:
+        td = pathlib.Path(td); env = rpcd_env(td)
+        iw = fake_bin(td, 'iw', """#!/bin/sh
+cat <<'EOF'
+BSS aa:bb:cc:dd:ee:ff(on wlan0)
+\tfreq: 2437
+\tsignal: -50.00 dBm
+\tSSID: WiFiTetangga
+\tRSN:\t * Version: 1
+BSS 11:22:33:44:55:66(on wlan0)
+\tfreq: 2412
+\tsignal: -80.00 dBm
+\tSSID: Terbuka
+EOF
+""")
+        env.update(DZAWRT_IW_BIN=str(iw))
+        proc = subprocess.run(['sh', str(RPCD), 'call', 'scan'],
+                              env=env, capture_output=True, text=True)
+        assert proc.returncode == 0, proc.stderr
+        nets = json.loads(proc.stdout)['networks']
+        assert nets[0]['ssid'] == 'WiFiTetangga', nets
+        assert nets[0]['channel'] == '6' and nets[0]['encryption'] == 'psk2'
+        assert nets[1]['ssid'] == 'Terbuka' and nets[1]['encryption'] == 'none'
+        print('PASS rpcd-scan')
+
+    # set_ap/set_sta: validasi + config tersimpan + manager dipanggil.
+    with tempfile.TemporaryDirectory() as td:
+        td = pathlib.Path(td); env = rpcd_env(td)
+        proc = subprocess.run(['sh', str(RPCD), 'call', 'set_ap'], env=env,
+            input=json.dumps({'ssid': 'RumahKu', 'channel': 11,
+                              'encryption': 'psk2', 'key': 'rahasia123'}),
+            capture_output=True, text=True)
+        assert json.loads(proc.stdout)['ok'], proc.stdout
+        conf = (td / 'etc/dzawrt/wifi.conf').read_text()
+        assert "ap_ssid='RumahKu'" in conf and "ap_channel='11'" in conf
+        assert "mode='ap'" in conf
+        proc = subprocess.run(['sh', str(RPCD), 'call', 'set_ap'], env=env,
+            input=json.dumps({'ssid': 'X', 'channel': 99,
+                              'encryption': 'none', 'key': ''}),
+            capture_output=True, text=True)
+        assert 'error' in json.loads(proc.stdout)
+        proc = subprocess.run(['sh', str(RPCD), 'call', 'set_sta'], env=env,
+            input=json.dumps({'ssid': 'WiFiTetangga', 'encryption': 'psk2',
+                              'key': 'pendek'}),
+            capture_output=True, text=True)
+        assert 'error' in json.loads(proc.stdout)  # password < 8
+        proc = subprocess.run(['sh', str(RPCD), 'call', 'set_sta'], env=env,
+            input=json.dumps({'ssid': 'WiFiTetangga', 'encryption': 'psk2',
+                              'key': 'password-tetangga'}),
+            capture_output=True, text=True)
+        assert json.loads(proc.stdout)['ok'], proc.stdout
+        conf = (td / 'etc/dzawrt/wifi.conf').read_text()
+        assert "mode='sta'" in conf and "sta_ssid='WiFiTetangga'" in conf
+        print('PASS rpcd-set-ap-sta')
+
+    # --- Manager dzawrt-wifi.sh ---
+    def manager_env(td, iw_body):
+        (td / 'tmp').mkdir(exist_ok=True)
+        (td / 'etc/dzawrt').mkdir(parents=True, exist_ok=True)
+        (td / 'sys/class/net/wlan0').mkdir(parents=True, exist_ok=True)
+        (td / 'sys/class/net/br-lan').mkdir(parents=True, exist_ok=True)
+        hostapd = fake_bin(td, 'hostapd',
+            '#!/bin/sh\necho "$@" >> "$DZAWRT_WIFI_ROOT/hostapd.log"\n'
+            'sleep 5 & echo $! > "$DZAWRT_WIFI_ROOT/tmp/dzawrt-hostapd.pid"\n')
+        wpa = fake_bin(td, 'wpa_supplicant',
+            '#!/bin/sh\necho "$@" >> "$DZAWRT_WIFI_ROOT/wpa.log"\n'
+            'sleep 5 & echo $! > "$DZAWRT_WIFI_ROOT/tmp/dzawrt-wpa.pid"\n')
+        iw = fake_bin(td, 'iw', iw_body)
+        ip = fake_bin(td, 'ip', """#!/bin/sh
+case "$*" in
+  *"addr show"*) echo '    inet 192.168.0.50/24 brd 192.168.0.255 scope global wlan0' ;;
+esac
+exit 0
+""")
+        udhcpc = fake_bin(td, 'udhcpc', '#!/bin/sh\nexit 0\n')
+        iptables = fake_bin(td, 'iptables', '#!/bin/sh\nexit 0\n')
+        return dict(os.environ, DZAWRT_WIFI_ROOT=str(td),
+                    DZAWRT_HOSTAPD_BIN=str(hostapd), DZAWRT_WPA_BIN=str(wpa),
+                    DZAWRT_IW_BIN=str(iw), DZAWRT_IP_BIN=str(ip),
+                    DZAWRT_UDHCPC_BIN=str(udhcpc),
+                    DZAWRT_IPTABLES_BIN=str(iptables),
+                    DZAWRT_WIFI_PANTAU='0', DZAWRT_WIFI_STA_TIMEOUT='4')
+
+    IW_AP = """#!/bin/sh
+case "$*" in *info*) printf '\tssid DzaWrt\n\ttype AP\n' ;; esac
+exit 0
+"""
+    # AP default terbukti: DzaWrt open ch6 bridge, stabil + backup.
+    with tempfile.TemporaryDirectory() as td:
+        td = pathlib.Path(td); env = manager_env(td, IW_AP)
+        proc = subprocess.run(['sh', str(MANAGER), 'start'], env=env,
+                              capture_output=True, text=True)
+        assert proc.returncode == 0, proc.stderr
+        conf = (td / 'tmp/dzawrt-hostapd.conf').read_text()
+        for want in ('ssid=DzaWrt', 'channel=6', 'wpa=0', 'bridge=br-lan',
+                     'hw_mode=g', 'ieee80211n=0'):
+            assert want in conf, (want, conf)
+        assert (td / 'etc/dzawrt-wifi-ap-stabil').exists()
+        assert not (td / 'etc/dzawrt-wifi-ap-dicoba').exists()
+        print('PASS manager-ap-default')
+
+    # AP WPA2 dari config.
+    with tempfile.TemporaryDirectory() as td:
+        td = pathlib.Path(td); env = manager_env(td, IW_AP)
+        (td / 'etc/dzawrt/wifi.conf').write_text(
+            "mode='ap'\nap_ssid='RumahKu'\nap_channel='11'\n"
+            "ap_encryption='psk2'\nap_key='rahasia123'\n")
+        proc = subprocess.run(['sh', str(MANAGER), 'start'], env=env,
+                              capture_output=True, text=True)
+        assert proc.returncode == 0, proc.stderr
+        conf = (td / 'tmp/dzawrt-hostapd.conf').read_text()
+        assert 'ssid=RumahKu' in conf and 'channel=11' in conf
+        assert 'wpa=2' in conf and 'wpa_passphrase=rahasia123' in conf
+        print('PASS manager-ap-wpa2')
+
+    # Anti hang-loop AP tanpa backup: hostapd tidak dijalankan.
+    with tempfile.TemporaryDirectory() as td:
+        td = pathlib.Path(td); env = manager_env(td, IW_AP)
+        (td / 'etc/dzawrt-wifi-ap-dicoba').write_text('')
+        proc = subprocess.run(['sh', str(MANAGER), 'start'], env=env,
+                              capture_output=True, text=True)
+        assert proc.returncode == 0
+        assert not (td / 'hostapd.log').exists()
+        print('PASS manager-anti-hang-loop')
+
+    # Client sukses: wpa + DHCP, stabil.
+    IW_STA_OK = """#!/bin/sh
+case "$*" in
+  *link*) printf 'Connected to aa:bb:cc:dd:ee:ff (on wlan0)\n\tSSID: WiFiTetangga\n\tfreq: 2437\n\tsignal: -50 dBm\n' ;;
+  *info*) printf '\ttype managed\n' ;;
+esac
+exit 0
+"""
+    with tempfile.TemporaryDirectory() as td:
+        td = pathlib.Path(td); env = manager_env(td, IW_STA_OK)
+        (td / 'etc/dzawrt/wifi.conf').write_text(
+            "mode='sta'\nsta_ssid='WiFiTetangga'\n"
+            "sta_encryption='psk2'\nsta_key='password-tetangga'\n")
+        proc = subprocess.run(['sh', str(MANAGER), 'start'], env=env,
+                              capture_output=True, text=True)
+        assert proc.returncode == 0, proc.stderr
+        assert (td / 'wpa.log').exists()
+        wpa_conf = (td / 'tmp/dzawrt-wpa.conf').read_text()
+        assert 'ssid="WiFiTetangga"' in wpa_conf
+        assert 'psk="password-tetangga"' in wpa_conf
+        assert (td / 'etc/dzawrt-wifi-sta-stabil').exists()
+        print('PASS manager-sta-sukses')
+
+    # Client gagal: kembali AP otomatis (anti terkunci).
+    IW_STA_GAGAL = """#!/bin/sh
+case "$*" in
+  *link*) echo 'Not connected.' ;;
+  *info*) printf '\tssid DzaWrt\n\ttype AP\n' ;;
+esac
+exit 0
+"""
+    with tempfile.TemporaryDirectory() as td:
+        td = pathlib.Path(td); env = manager_env(td, IW_STA_GAGAL)
+        env['DZAWRT_WIFI_STA_TIMEOUT'] = '2'
+        (td / 'etc/dzawrt/wifi.conf').write_text(
+            "mode='sta'\nsta_ssid='WiFiTetangga'\nsta_encryption='none'\n")
+        proc = subprocess.run(['sh', str(MANAGER), 'start'], env=env,
+                              capture_output=True, text=True)
+        assert proc.returncode == 0, proc.stderr
+        assert (td / 'hostapd.log').exists(), 'fallback AP tidak jalan'
+        assert "mode='ap'" in (td / 'etc/dzawrt/wifi.conf').read_text()
+        print('PASS manager-sta-fallback-ap')
+
 
     print('Semua uji sandbox wifi-on lulus')
     return 0

@@ -1,1 +1,14 @@
-{"admin/network/dzawrt-wifi":{"action":{"path":"dzawrt/wifi-status","type":"view"},"depends":{"acl":["luci-app-dzawrt-wifi"]},"order":15,"title":"WiFi DzaWrt"}}
+{
+	"admin/network/dzawrt-wifi": {
+		"title": "WiFi DzaWrt",
+		"order": 14,
+		"action": { "type": "view", "path": "dzawrt/wifi-status" },
+		"depends": { "acl": [ "luci-app-dzawrt-wifi" ] }
+	},
+	"admin/network/wireless": {
+		"title": "Wireless",
+		"order": 15,
+		"action": { "type": "view", "path": "network/wireless" },
+		"depends": { "acl": [ "luci-app-dzawrt-wifi-stock-wireless-hidden" ] }
+	}
+}

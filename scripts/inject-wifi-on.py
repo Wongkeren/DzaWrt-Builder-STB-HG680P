@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Tanam patch wifi-on ke rootfs; gerbang sandbox memeriksa berkas ada,
 executable, dan sintaks shell lulus. Gerbang gagal = build berhenti."""
-import io, pathlib, subprocess, sys, tarfile
+import io, json, pathlib, subprocess, sys, tarfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 PATCH_DIR = ROOT / 'openwrt/hg680p/patch-wifi-on'
@@ -11,7 +11,9 @@ REQUIRED = (
     'usr/lib/dzawrt/wifi-on.sh',
     'usr/lib/dzawrt/wifi-driver.sh',
     'usr/lib/dzawrt/dzawrt-hostapd.sh',
+    'usr/lib/dzawrt/dzawrt-wifi.sh',
     'etc/dzawrt/hostapd.conf',
+    'etc/dzawrt/wifi.conf',
     'usr/libexec/rpcd/dzawrt-wifi',
     'usr/share/luci/menu.d/luci-app-dzawrt-wifi.json',
     'usr/share/rpcd/acl.d/luci-app-dzawrt-wifi.json',
@@ -20,6 +22,7 @@ REQUIRED = (
 # Berkas data (bukan executable): config hostapd + LuCI.
 DATA_FILES = {
     'etc/dzawrt/hostapd.conf',
+    'etc/dzawrt/wifi.conf',
     'usr/share/luci/menu.d/luci-app-dzawrt-wifi.json',
     'usr/share/rpcd/acl.d/luci-app-dzawrt-wifi.json',
     'www/luci-static/resources/view/dzawrt/wifi-status.js',
@@ -60,6 +63,26 @@ def inject(rootfs_path, files):
             if member.name.lstrip('./') in replaced:
                 continue
             f = src.extractfile(member) if member.isfile() else None
+            # Hide the stock Wireless menu: UCI wireless is disabled
+            # by design (netifd hangs the 8189fs driver) and the
+            # disabled display only confuses users. WiFi DzaWrt is
+            # the wireless menu in wifi-on images.
+            if member.name.lstrip('./') == \
+                    'usr/share/luci/menu.d/luci-mod-network.json' and f:
+                try:
+                    menu = json.loads(f.read().decode())
+                except (ValueError, UnicodeDecodeError):
+                    menu = None
+                if isinstance(menu, dict) and \
+                        'admin/network/wireless' in menu:
+                    del menu['admin/network/wireless']
+                    data = json.dumps(menu).encode()
+                    info = tarfile.TarInfo(member.name)
+                    info.size = len(data)
+                    info.mode = member.mode
+                    dst.addfile(info, io.BytesIO(data))
+                    continue
+                f.seek(0)
             dst.addfile(member, f)
         for name, data in files:
             info = tarfile.TarInfo(name)
@@ -99,13 +122,18 @@ def gate(rootfs_path):
             if lines != list(modules):
                 sys.exit(f'Gerbang wifi-on gagal: {name} isi {lines}, '
                          f'seharusnya {list(modules)}')
+        stock = members.get('usr/share/luci/menu.d/luci-mod-network.json')
+        if stock is not None:
+            menu = json.loads(tar.extractfile(stock).read().decode())
+            if 'admin/network/wireless' in menu:
+                sys.exit('Gerbang wifi-on gagal: menu Wireless bawaan masih ada')
     link = members.get(RC_LINK)
     if link is None or not link.issym() or link.linkname != RC_TARGET:
         sys.exit('Gerbang wifi-on gagal: symlink rc.d driver salah')
     for name in ('etc/modules.d/20-usb-wifi', 'etc/modules.d/30-sdio-wifi'):
         if name in members:
             sys.exit(f'Gerbang wifi-on gagal: autoload lama {name} masih ada')
-    print('Patch wifi-on K6 hostapd langsung + status LuCI tertanam, gerbang lulus')
+    print('Patch wifi-on hostapd/wpa_supplicant langsung + LuCI WiFi DzaWrt tertanam, gerbang lulus')
 
 
 def main(argv):

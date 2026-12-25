@@ -1,1 +1,7 @@
-{"luci-app-dzawrt-wifi":{"description":"Grant access to DzaWrt direct-hostapd WiFi status","read":{"ubus":{"dzawrt-wifi":["status"]}}}}
+{
+	"luci-app-dzawrt-wifi": {
+		"description": "Grant access to DzaWrt direct WiFi status and settings",
+		"read": { "ubus": { "dzawrt-wifi": [ "status", "scan" ] } },
+		"write": { "ubus": { "dzawrt-wifi": [ "set_ap", "set_sta", "set_mode" ] } }
+	}
+}

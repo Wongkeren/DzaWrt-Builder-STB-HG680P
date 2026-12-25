@@ -197,9 +197,10 @@ def test_flock_bounded_and_retry():
         (root / 'root/dzawrt.sh').write_text('sisa')
         run_init(apps.INIT_APPS, root, {'DZAWRT_FLOCK_WAIT': '5'})
         assert wait_for(lambda: marker.exists())
-        # Sisa installer di /root dibersihkan sesudah sukses.
+        # Sisa installer di /root dibersihkan sesudah sukses,
+        # kecuali dzawrt.sh: penyelamat lewat SSH bila LuCI error.
         assert not (root / 'root/dzawrt-apps').exists()
-        assert not (root / 'root/dzawrt.sh').exists()
+        assert (root / 'root/dzawrt.sh').exists()
     print('PASS flock-berbatas-gagal-coba-lagi')
 
 

@@ -77,12 +77,12 @@ finish_ok() {
     install_hotplug
     sync 2>/dev/null || true
     log "satu radio disiapkan, config UCI AP DISABLED (netifd tidak menyentuh radio, K6); AP via hostapd langsung wlan0"
-    # K6: AP hostapd langsung bypass netifd. Penanda anti
-    # hang-loop dipasang dzawrt-hostapd.sh sebelum hostapd,
+    # AP/station langsung bypass netifd. Penanda anti
+    # hang-loop dipasang dzawrt-wifi.sh sebelum radio disentuh,
     # BUKAN di muka di sini (kalau di muka, boot pertama
     # langsung dianggap percobaan gagal).
-    if [ -x "$ROOT/usr/lib/dzawrt/dzawrt-hostapd.sh" ]; then
-        "$ROOT/usr/lib/dzawrt/dzawrt-hostapd.sh" hotplug
+    if [ -x "$ROOT/usr/lib/dzawrt/dzawrt-wifi.sh" ]; then
+        "$ROOT/usr/lib/dzawrt/dzawrt-wifi.sh" start
     fi
     exit 0
 }

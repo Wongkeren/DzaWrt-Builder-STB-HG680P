@@ -2,12 +2,96 @@
 'require view';
 'require rpc';
 'require poll';
+'require ui';
 
 const callStatus = rpc.declare({
 	object: 'dzawrt-wifi',
 	method: 'status',
 	expect: { }
 });
+const callScan = rpc.declare({
+	object: 'dzawrt-wifi',
+	method: 'scan',
+	expect: { }
+});
+const callSetAp = rpc.declare({
+	object: 'dzawrt-wifi',
+	method: 'set_ap',
+	params: [ 'ssid', 'channel', 'encryption', 'key' ],
+	expect: { }
+});
+const callSetSta = rpc.declare({
+	object: 'dzawrt-wifi',
+	method: 'set_sta',
+	params: [ 'ssid', 'encryption', 'key' ],
+	expect: { }
+});
+const callSetMode = rpc.declare({
+	object: 'dzawrt-wifi',
+	method: 'set_mode',
+	params: [ 'mode' ],
+	expect: { }
+});
+
+
+const DZ_CSS = `
+@keyframes dz-in { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+@keyframes dz-pulse { 0% { box-shadow: 0 0 0 0 rgba(46,204,113,.55); } 70% { box-shadow: 0 0 0 10px rgba(46,204,113,0); } 100% { box-shadow: 0 0 0 0 rgba(46,204,113,0); } }
+@keyframes dz-shine { from { background-position: 0% 50%; } to { background-position: 200% 50%; } }
+.dz-wrap { animation: dz-in .45s ease both; }
+.dz-hero { border-radius: 14px; padding: 18px 20px; color: #fff; margin-bottom: 16px;
+  background: linear-gradient(120deg,#0f9b8e,#1976d2,#7b1fa2,#0f9b8e); background-size: 200% 200%;
+  animation: dz-shine 9s linear infinite; box-shadow: 0 8px 22px rgba(25,118,210,.35); }
+.dz-hero h2 { color: #fff; margin: 0 0 4px; font-size: 26px; text-shadow: 0 2px 6px rgba(0,0,0,.35); }
+.dz-hero p { margin: 0; opacity: .92; }
+.dz-dot { display: inline-block; width: 11px; height: 11px; border-radius: 50%;
+  background: #2ecc71; margin-right: 7px; vertical-align: middle; animation: dz-pulse 1.8s infinite; }
+.dz-dot.off { background: #e74c3c; animation: none; box-shadow: 0 0 0 3px rgba(231,76,60,.25); }
+.dz-card { background: linear-gradient(180deg,#ffffff,#f2f7fb); border: 1px solid #d7e5f0;
+  border-radius: 14px; padding: 14px 18px 16px; margin-bottom: 16px;
+  box-shadow: 0 4px 14px rgba(21,60,90,.10), inset 0 1px 0 #fff;
+  animation: dz-in .5s ease both; }
+.dz-card:nth-of-type(2) { animation-delay: .06s; } .dz-card:nth-of-type(3) { animation-delay: .12s; }
+.dz-card:nth-of-type(4) { animation-delay: .18s; } .dz-card:nth-of-type(5) { animation-delay: .24s; }
+.dz-card h3 { margin: 2px 0 10px; color: #1565c0; }
+.dz-card .table { border-radius: 10px; overflow: hidden; }
+.dz-card .table .tr:nth-child(even) { background: #eef5fb; }
+.dz-card .table .tr { transition: background .2s; }
+.dz-card .table .tr:hover { background: #dceefb; }
+.dz-btn { border: none !important; border-radius: 10px !important; color: #fff !important;
+  font-weight: 600; padding: 8px 18px !important; cursor: pointer;
+  background: linear-gradient(180deg,#42a5f5,#1976d2) !important;
+  box-shadow: 0 4px 0 #0d47a1, 0 7px 14px rgba(25,118,210,.4) !important;
+  transition: transform .12s, box-shadow .12s, filter .12s; }
+.dz-btn:hover { filter: brightness(1.12); transform: translateY(-2px);
+  box-shadow: 0 6px 0 #0d47a1, 0 10px 18px rgba(25,118,210,.45) !important; }
+.dz-btn:active { transform: translateY(3px);
+  box-shadow: 0 1px 0 #0d47a1, 0 3px 8px rgba(25,118,210,.4) !important; }
+.dz-btn:disabled { opacity: .55; cursor: wait; transform: none; }
+.dz-btn.green { background: linear-gradient(180deg,#66bb6a,#2e7d32) !important;
+  box-shadow: 0 4px 0 #1b5e20, 0 7px 14px rgba(46,125,50,.4) !important; }
+.dz-btn.green:hover { box-shadow: 0 6px 0 #1b5e20, 0 10px 18px rgba(46,125,50,.45) !important; }
+.dz-btn.green:active { box-shadow: 0 1px 0 #1b5e20, 0 3px 8px rgba(46,125,50,.4) !important; }
+.dz-btn.purple { background: linear-gradient(180deg,#ba68c8,#7b1fa2) !important;
+  box-shadow: 0 4px 0 #4a148c, 0 7px 14px rgba(123,31,162,.4) !important; }
+.dz-btn.purple:hover { box-shadow: 0 6px 0 #4a148c, 0 10px 18px rgba(123,31,162,.45) !important; }
+.dz-btn.purple:active { box-shadow: 0 1px 0 #4a148c, 0 3px 8px rgba(123,31,162,.4) !important; }
+.dz-btn.orange { background: linear-gradient(180deg,#ffb74d,#ef6c00) !important;
+  box-shadow: 0 4px 0 #bf360c, 0 7px 14px rgba(239,108,0,.4) !important; }
+.dz-btn.orange:hover { box-shadow: 0 6px 0 #bf360c, 0 10px 18px rgba(239,108,0,.45) !important; }
+.dz-btn.orange:active { box-shadow: 0 1px 0 #bf360c, 0 3px 8px rgba(239,108,0,.4) !important; }
+.dz-card input[type=text], .dz-card input[type=password], .dz-card select {
+  border-radius: 8px !important; transition: box-shadow .2s, border-color .2s; }
+.dz-card input:focus, .dz-card select:focus {
+  border-color: #1976d2 !important; box-shadow: 0 0 0 3px rgba(25,118,210,.25) !important; outline: none; }
+`;
+
+function field(label, input) {
+	return E('div', { 'class': 'cbi-value' }, [
+		E('label', { 'class': 'cbi-value-title' }, label),
+		E('div', { 'class': 'cbi-value-field' }, input)
+	]);
+}
 
 return view.extend({
 	handleSaveApply: null,
@@ -19,36 +103,196 @@ return view.extend({
 	},
 
 	render(status) {
-		const rows = E('tbody');
-		const table = E('table', { 'class': 'table' }, [
-			E('tr', { 'class': 'tr table-titles' }, [
-				E('th', { 'class': 'th' }, _('Status')),
-				E('th', { 'class': 'th' }, _('SSID')),
-				E('th', { 'class': 'th' }, _('Channel')),
-				E('th', { 'class': 'th' }, _('Client'))
-			]),
-			rows
-		]);
+		status = status || {};
+		const cfg = status.config || {};
+
+		const statusBody = E('tbody');
+		const clientBody = E('tbody');
+		const scanBody = E('tbody');
 
 		const update = (s) => {
-			rows.replaceChildren(E('tr', { 'class': 'tr' }, [
-				E('td', { 'class': 'td' }, s.active ? _('Aktif (hostapd langsung)') : _('Tidak aktif')),
+			s = s || {};
+			const modeText = s.mode === 'sta'
+				? (s.sta && s.sta.connected
+					? _('Client terhubung ke ') + (s.sta.ssid || '-')
+					: _('Client belum terhubung'))
+				: (s.active ? _('AP aktif (hostapd langsung)') : _('AP tidak aktif'));
+			statusBody.replaceChildren(E('tr', { 'class': 'tr' }, [
+				E('td', { 'class': 'td' }, [
+					E('span', { 'class': 'dz-dot' + (s.active ? '' : ' off') }),
+					modeText
+				]),
 				E('td', { 'class': 'td' }, s.ssid || '-'),
 				E('td', { 'class': 'td' }, s.channel || '-'),
-				E('td', { 'class': 'td' }, String(s.clients || 0) +
-					((s.stations && s.stations.length) ? ' (' + s.stations.join(', ') + ')' : ''))
+				E('td', { 'class': 'td' }, String(s.clients || 0)),
+				E('td', { 'class': 'td' },
+					(s.sta && s.sta.ip) ? s.sta.ip : '-')
 			]));
+			const stations = s.stations || [];
+			clientBody.replaceChildren.apply(clientBody,
+				stations.length ? stations.map((st) =>
+					E('tr', { 'class': 'tr' }, [
+						E('td', { 'class': 'td' }, st.hostname || '-'),
+						E('td', { 'class': 'td' }, st.ip || '-'),
+						E('td', { 'class': 'td' }, st.mac || '-'),
+						E('td', { 'class': 'td' },
+							st.signal ? st.signal + ' dBm' : '-')
+					])) : [ E('tr', { 'class': 'tr' }, [
+						E('td', { 'class': 'td', 'colspan': '4' },
+							_('Tidak ada client terhubung'))
+					]) ]);
 		};
 
-		update(status || {});
+		// --- AP settings ---
+		const apSsid = E('input', { 'type': 'text', 'class': 'cbi-input-text',
+			'maxlength': '32', 'value': cfg.ap_ssid || 'DzaWrt' });
+		const apChannel = E('select', { 'class': 'cbi-input-select' },
+			Array.from({ length: 13 }, (_, i) => String(i + 1)).map((ch) =>
+				E('option', { 'value': ch,
+					'selected': String(cfg.ap_channel || '6') === ch ? '' : null }, ch)));
+		const apEnc = E('select', { 'class': 'cbi-input-select' }, [
+			E('option', { 'value': 'none',
+				'selected': cfg.ap_encryption !== 'psk2' ? '' : null },
+				_('Terbuka (tanpa password)')),
+			E('option', { 'value': 'psk2',
+				'selected': cfg.ap_encryption === 'psk2' ? '' : null },
+				'WPA2-PSK')
+		]);
+		const apKey = E('input', { 'type': 'password', 'class': 'cbi-input-password',
+			'placeholder': cfg.ap_has_key ? _('(password tersimpan, kosongkan bila tidak diganti)') : '' });
+
+		const applyAp = E('button', { 'class': 'btn dz-btn green' },
+			_('Simpan & aktifkan AP'));
+		applyAp.addEventListener('click', () => {
+			applyAp.disabled = true;
+			callSetAp(apSsid.value, parseInt(apChannel.value, 10),
+				apEnc.value, apKey.value).then((r) => {
+				if (r && r.error)
+					ui.addNotification(null, E('p', r.error), 'error');
+				else
+					ui.addNotification(null, E('p',
+						_('Pengaturan AP diterapkan. SSID baru muncul dalam beberapa detik; sambungkan ulang WiFi bila perlu.')), 'info');
+			}).catch((e) => ui.addNotification(null, E('p', String(e)), 'error'))
+			.finally(() => { applyAp.disabled = false; });
+		});
+
+		// --- Client (station) settings ---
+		const staSsid = E('input', { 'type': 'text', 'class': 'cbi-input-text',
+			'maxlength': '32', 'value': cfg.sta_ssid || '' });
+		const staEnc = E('select', { 'class': 'cbi-input-select' }, [
+			E('option', { 'value': 'none',
+				'selected': cfg.sta_encryption !== 'psk2' ? '' : null },
+				_('Terbuka (tanpa password)')),
+			E('option', { 'value': 'psk2',
+				'selected': cfg.sta_encryption === 'psk2' ? '' : null },
+				'WPA2-PSK')
+		]);
+		const staKey = E('input', { 'type': 'password', 'class': 'cbi-input-password',
+			'placeholder': cfg.sta_has_key ? _('(password tersimpan, kosongkan bila tidak diganti)') : '' });
+
+		const connectSta = E('button', { 'class': 'btn dz-btn purple' },
+			_('Sambungkan sebagai client'));
+		connectSta.addEventListener('click', () => {
+			if (!confirm(_('Mode AP dimatikan dan STB menyambung sebagai client ke SSID tersebut. Bila gagal dalam 60 detik, STB otomatis kembali ke mode AP. Lanjut?')))
+				return;
+			connectSta.disabled = true;
+			callSetSta(staSsid.value, staEnc.value, staKey.value).then((r) => {
+				if (r && r.error)
+					ui.addNotification(null, E('p', r.error), 'error');
+				else
+					ui.addNotification(null, E('p',
+						_('Menyambung sebagai client... Bila gagal, AP DzaWrt menyala lagi otomatis.')), 'info');
+			}).catch((e) => ui.addNotification(null, E('p', String(e)), 'error'))
+			.finally(() => { connectSta.disabled = false; });
+		});
+
+		const backAp = E('button', { 'class': 'btn dz-btn orange' },
+			_('Kembali ke mode AP'));
+		backAp.addEventListener('click', () => {
+			callSetMode('ap').then(() =>
+				ui.addNotification(null, E('p', _('Mode AP diaktifkan.')), 'info'))
+			.catch((e) => ui.addNotification(null, E('p', String(e)), 'error'));
+		});
+
+		const scanBtn = E('button', { 'class': 'btn dz-btn' },
+			_('Pindai jaringan sekitar'));
+		scanBtn.addEventListener('click', () => {
+			scanBtn.disabled = true;
+			scanBtn.textContent = _('Memindai...');
+			callScan().then((r) => {
+				const nets = (r && r.networks) || [];
+				scanBody.replaceChildren.apply(scanBody,
+					nets.length ? nets.map((n) => {
+						const pick = E('button', { 'class': 'btn dz-btn' },
+							_('Pilih'));
+						pick.addEventListener('click', () => {
+							staSsid.value = n.ssid || '';
+							staEnc.value = n.encryption === 'psk2' ? 'psk2' : 'none';
+							staKey.focus();
+						});
+						return E('tr', { 'class': 'tr' }, [
+							E('td', { 'class': 'td' }, n.ssid || '-'),
+							E('td', { 'class': 'td' }, n.channel || '-'),
+							E('td', { 'class': 'td' },
+								n.signal ? n.signal + ' dBm' : '-'),
+							E('td', { 'class': 'td' },
+								n.encryption === 'psk2' ? 'WPA2' : _('Terbuka')),
+							E('td', { 'class': 'td' }, pick)
+						]);
+					}) : [ E('tr', { 'class': 'tr' }, [
+						E('td', { 'class': 'td', 'colspan': '5' },
+							_('Tidak ada jaringan ditemukan'))
+					]) ]);
+			}).catch((e) => ui.addNotification(null, E('p', String(e)), 'error'))
+			.finally(() => {
+				scanBtn.disabled = false;
+				scanBtn.textContent = _('Pindai jaringan sekitar');
+			});
+		});
+
+		update(status);
 		poll.add(() => callStatus().then(update).catch(() => {}));
 
-		return E('div', {}, [
-			E('h2', {}, _('WiFi DzaWrt')),
-			E('div', { 'class': 'cbi-map-descr' },
-				_('AP internal HG680P dijalankan hostapd langsung, bukan netifd. ' +
-				  'Menu Wireless bawaan menampilkan radio disabled; itu benar dan jangan di-enable.')),
-			table
+		const table = (heads, body) => E('table', { 'class': 'table' }, [
+			E('tr', { 'class': 'tr table-titles' },
+				heads.map((h) => E('th', { 'class': 'th' }, h))),
+			body
+		]);
+
+		const card = (title, children) => E('div', { 'class': 'dz-card' },
+			[ E('h3', {}, title) ].concat(children));
+
+		return E('div', { 'class': 'dz-wrap' }, [
+			E('style', {}, DZ_CSS),
+			E('div', { 'class': 'dz-hero' }, [
+				E('h2', {}, _('WiFi DzaWrt')),
+				E('p', {}, _('WiFi internal HG680P dijalankan langsung (hostapd/wpa_supplicant), bukan netifd. Satu radio, satu mode aktif: AP atau client.'))
+			]),
+			card(_('Status'), [
+				table([ _('Status'), _('SSID'), _('Channel'), _('Client'),
+					_('IP client mode') ], statusBody)
+			]),
+			card(_('Client terhubung ke AP'), [
+				table([ _('Hostname'), _('IP'), _('MAC'), _('Sinyal') ], clientBody)
+			]),
+			card(_('Pengaturan AP'), [
+				field(_('SSID'), apSsid),
+				field(_('Channel'), apChannel),
+				field(_('Enkripsi'), apEnc),
+				field(_('Password'), apKey),
+				E('div', { 'class': 'cbi-page-actions' }, applyAp)
+			]),
+			card(_('Mode client (sambung ke WiFi lain)'), [
+				E('div', { 'class': 'cbi-map-descr' },
+					_('STB menyambung ke router/AP lain sebagai client dan membagikan koneksi ke LAN (NAT). Bila gagal tersambung dalam 60 detik, STB otomatis kembali ke mode AP agar LuCI tetap bisa diakses.')),
+				E('div', { 'class': 'cbi-page-actions' }, scanBtn),
+				table([ _('SSID'), _('Channel'), _('Sinyal'), _('Enkripsi'), '' ],
+					scanBody),
+				field(_('SSID tujuan'), staSsid),
+				field(_('Enkripsi'), staEnc),
+				field(_('Password'), staKey),
+				E('div', { 'class': 'cbi-page-actions' }, [ connectSta, ' ', backAp ])
+			])
 		]);
 	}
 });
