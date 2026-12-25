@@ -19,8 +19,11 @@ memuat hanya modul yang cocok ID SDIO sesudah enumerasi.
 Autoload etc/modules.d/{8189es,8189fs,rtl8188fu,s9082c,ssv6051}
 dihapus sesudah packaging (autoload 8189es pernah memblokir
 registrasi 8189fs; s9082c/ssv6051 pengganggu SDIO), alias SDIO
-di dalam .ko dinetralkan (alias=sdio: -> alias=xxxx:, panjang
-sama) supaya depmod tidak menanam ulang alias autoload, lalu
+di dalam .ko dinetralkan seluruhnya (alias=sdio:c*v024CdF179*
+-> alias=xxxx..., panjang sama; mengganti awalan saja tidak
+cukup karena depmod tetap mengindeks sisa ID perangkatnya dan
+gerbang alias.bin menangkapnya, terbukti workflow run #38)
+supaya depmod tidak menanam ulang alias autoload, lalu
 indeks modul diregenerasi dengan depmod (menghapus .bin saja
 membuat modprobe nama gagal, terbukti hardware 2026-12-24).
 Mode --intree (kernel 6.18): driver 8189fs bawaan kernel dipakai,
@@ -37,7 +40,13 @@ AUTOLOAD_HAPUS = ('8189es', '8189fs', 'rtl8188fu', 's9082c', 'ssv6051')
 
 
 def lumpuhkan_alias(data):
-    return data.replace(b'alias=sdio:', b'alias=xxxx:')
+    # Netralkan seluruh nilai alias SDIO, bukan hanya awalannya:
+    # depmod mengindeks alias=xxxx:c*v024CdF179* apa adanya ke
+    # modules.alias.bin, jadi ID perangkatnya harus ikut hilang.
+    # Panjang dipertahankan agar offset ELF tidak bergeser.
+    return re.sub(rb'alias=sdio:[^\x00]*',
+                  lambda m: b'alias=' + b'x' * (len(m.group()) - 6),
+                  data)
 
 
 def jalankan_depmod(basis, uts, sudo=False):
