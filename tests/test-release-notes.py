@@ -62,7 +62,7 @@ def main():
         "jarviswrt=false optimasi_starlink=false tinyfilemanager=true "
         "alat_tambahan=true manajer_modem=wwand")
     check(text, sums,
-          "# DzaWrt HG680P \u2014 OpenWrt 25.12.7 \u2014 ophub kernel 6.12.123")
+          "# DzaWrt HG680P \u2014 OpenWrt 25.12.7 \u2014 ophub kernel 6.12.123 \u2014 WiFi ON")
     for line in ("- [x] WiFi internal (`wifi_internal=true`)",
                  "- [ ] Nikki (`nikki=false`)",
                  "- [x] Panel DzaWrt (`panel_dzawrt=true`)",
@@ -81,7 +81,7 @@ def main():
         "jarviswrt=true optimasi_starlink=true tinyfilemanager=true "
         "alat_tambahan=true manajer_modem=modemmanager")
     check(text, sums,
-          "# DzaWrt HG680P \u2014 OpenWrt 25.12.7 \u2014 Flippy kernel 6.12.123")
+          "# DzaWrt HG680P \u2014 OpenWrt 25.12.7 \u2014 Flippy kernel 6.12.123 \u2014 WiFi ON")
     assert text.count("- [x]") == 10
     assert "- [ ]" not in text
     assert "Nikki, OpenClash, Tomato Tunnel, AdGuard Home" in text
@@ -94,7 +94,7 @@ def main():
         "jarviswrt=false optimasi_starlink=false tinyfilemanager=false "
         "alat_tambahan=false manajer_modem=wwand")
     check(text, sums,
-          "# DzaWrt HG680P \u2014 OpenWrt 24.10.8 \u2014 ophub kernel 6.12.123")
+          "# DzaWrt HG680P \u2014 OpenWrt 24.10.8 \u2014 ophub kernel 6.12.123 \u2014 WiFi OFF")
     assert text.count("- [ ]") == 10
     assert "- [x]" not in text
     assert ("- Manajer modem: `manajer_modem=wwand`; "
@@ -102,6 +102,16 @@ def main():
     assert "modemdata" not in text
 
     # Penerbit Release tidak menyisipkan link ke badan catatan.
+    # Judul + tag Release menyebut WiFi ON/OFF sesuai centang.
+    for salinan in (".github/workflows/builder-hg680p.yml",
+                    "workflow-siap/builder-hg680p.yml"):
+        wf = (ROOT / salinan).read_text()
+        assert "wifi_label='WiFi ON'" in wf, salinan
+        assert "wifi_label='WiFi OFF'" in wf, salinan
+        assert "wifi_tag='wifi-on'" in wf, salinan
+        assert "wifi_tag='wifi-off'" in wf, salinan
+        assert '$wifi_label"' in wf, salinan
+        assert '-$wifi_tag"' in wf, salinan
     publish = (ROOT / "scripts/publish-latest.sh").read_text()
     assert "releases/tag" not in publish
     assert '--notes-file "$NOTES"' in publish

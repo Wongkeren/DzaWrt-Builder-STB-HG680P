@@ -38,6 +38,8 @@ for kv in $pilihan; do
   esac
 done
 centang() { [ "$1" = "true" ] && echo "x" || echo " "; }
+# Judul Release wajib menyebut WiFi ON/OFF sesuai centang wifi_internal.
+if [ "$wifi_internal" = "true" ]; then wifi_label="WiFi ON"; else wifi_label="WiFi OFF"; fi
 
 # wwand hanya cabang 25: pilihan wwand di 24 otomatis ModemManager.
 manajer_diminta="$manajer_modem"
@@ -255,7 +257,7 @@ if [ "$alat_tambahan" = "true" ]; then
 fi
 
 {
-  echo "# DzaWrt HG680P — OpenWrt $version — $kernel_nama kernel $kernel_versi"
+  echo "# DzaWrt HG680P — OpenWrt $version — $kernel_nama kernel $kernel_versi — $wifi_label"
   echo
   echo "## What's new"
   echo

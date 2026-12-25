@@ -441,7 +441,7 @@ def main():
         notes = (td / 'dist/notes.md').read_text()
         assert notes.splitlines()[0] == (
             '# DzaWrt HG680P \u2014 OpenWrt 25.12.7 '
-            '\u2014 ophub kernel 6.12')
+            '\u2014 ophub kernel 6.12 \u2014 WiFi OFF')
         for text in ("## What's new", '## Pembaruan',
                      '## Pilihan centang', '## SHA256SUMS',
                      '- [ ] WiFi internal (`wifi_internal=false`)',

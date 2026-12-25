@@ -98,7 +98,7 @@ def main():
 
     n = notes("sumber_kernel=flippy wifi_internal=true")
     cek_format(n, "# DzaWrt HG680P \u2014 OpenWrt 25.12.7 "
-                  "\u2014 Flippy kernel 6.12.123")
+                  "\u2014 Flippy kernel 6.12.123 \u2014 WiFi ON")
     assert "- Sumber kernel: `sumber_kernel=flippy`" in n
     assert "- Cabang kernel: `kernel=6.12.y`" in n
     assert "- [x] WiFi internal (`wifi_internal=true`)" in n
@@ -108,19 +108,19 @@ def main():
 
     n = notes("sumber_kernel=ophub wifi_internal=true")
     cek_format(n, "# DzaWrt HG680P \u2014 OpenWrt 25.12.7 "
-                  "\u2014 ophub kernel 6.12.123")
+                  "\u2014 ophub kernel 6.12.123 \u2014 WiFi ON")
     assert "- Sumber kernel: `sumber_kernel=ophub`" in n
 
     # Cabang lain tetap format yang sama, judul menyebut cabangnya.
     n = notes("sumber_kernel=ophub wifi_internal=true", kernel="6.18.y")
     cek_format(n, "# DzaWrt HG680P \u2014 OpenWrt 25.12.7 "
-                  "\u2014 ophub kernel 6.12.123")
+                  "\u2014 ophub kernel 6.12.123 \u2014 WiFi ON")
     assert "ophub 6.18.y kernel" in n
     assert "- Cabang kernel: `kernel=6.18.y`" in n
 
     n = notes("sumber_kernel=flippy wifi_internal=true", kernel="5.4.y")
     cek_format(n, "# DzaWrt HG680P \u2014 OpenWrt 25.12.7 "
-                  "\u2014 Flippy kernel 6.12.123")
+                  "\u2014 Flippy kernel 6.12.123 \u2014 WiFi ON")
     assert "- Cabang kernel: `kernel=5.4.y`" in n
 
     # Tanpa pilihan sumber_kernel: bawaan ophub.
