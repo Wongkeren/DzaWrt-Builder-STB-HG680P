@@ -994,6 +994,11 @@ exit 0
         # NAT nftables masquerade keluar wlan0.
         nft_log = (td / 'nft.log').read_text()
         assert 'masquerade' in nft_log and 'wlan0' in nft_log, nft_log
+        # Forwarding LAN->wlan0 (zona wan hanya usb0/eth1, fw4
+        # drop LAN->wlan0; rantai kita priority -10 sebelum fw4).
+        assert 'iifname "br-lan" oifname "wlan0" accept' in nft_log, nft_log
+        assert 'iifname "wlan0" oifname "br-lan" ct state established,related accept' in nft_log, nft_log
+        assert 'hook forward priority -10' in nft_log, nft_log
         # DNS upstream masuk resolvfile dnsmasq.
         resolv = (td / 'tmp/resolv.conf.d/resolv.conf.auto').read_text()
         assert 'nameserver 8.8.8.8' in resolv, resolv

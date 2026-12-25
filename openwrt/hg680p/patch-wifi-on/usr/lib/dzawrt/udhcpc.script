@@ -11,7 +11,7 @@ write_dns() {
     # dnsmasq resolvfile: without upstream nameservers here it
     # answers REFUSED locally even though direct DNS works
     # (proven on hardware 2026-12-25, hotspot upstream).
-    # Farid: Google DNS only, not upstream DNS.
+    # Google DNS only, not upstream DNS.
     dns_list="8.8.8.8 8.8.4.4"
     mkdir -p "$ROOT/tmp/resolv.conf.d" 2>/dev/null || true
     tmp="$RESOLV_AUTO.tmp"

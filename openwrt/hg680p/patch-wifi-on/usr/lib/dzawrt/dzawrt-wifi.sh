@@ -209,7 +209,10 @@ remove_sta_interface() {
 # IP), NAT added via legacy iptables (empty under fw4/nftables),
 # and dnsmasq never learned the upstream DNS. Fixes below run
 # only after station+DHCP prove stable: nftables masquerade out
-# wlan0, upstream DNS into dnsmasq resolvfile, and on subnet
+# wlan0, LAN->wlan0 forwarding (wan zone only lists usb0/eth1,
+# so fw4 drops LAN->wlan0; our forward chain at priority -10
+# accepts it before fw4, no firewall/network reload), Google
+# DNS into dnsmasq resolvfile, and on subnet
 # conflict only warns in LuCI (user changes LAN subnet manually).
 addr_of() { # $1=dev -> "ip/prefix" or empty
     "$IP" -4 addr show dev "$1" 2>/dev/null | \
@@ -241,22 +244,33 @@ table ip dzawrt_wifi {
         type nat hook postrouting priority 100; policy accept;
         oifname "wlan0" masquerade
     }
+    chain forward {
+        type filter hook forward priority -10; policy accept;
+        iifname "br-lan" oifname "wlan0" accept
+        iifname "wlan0" oifname "br-lan" ct state established,related accept
+    }
 }
 EOF
     then
-        log "NAT masquerade out wlan0 via nftables (fw4)"
+        log "NAT masquerade + LAN forwarding out wlan0 via nftables (fw4)"
     else
         "$IPTABLES" -t nat -C POSTROUTING -o wlan0 -j MASQUERADE 2>/dev/null || \
             "$IPTABLES" -t nat -A POSTROUTING -o wlan0 -j MASQUERADE >> "$LOG" 2>&1 || true
-        log "NAT masquerade out wlan0 via iptables fallback"
+        "$IPTABLES" -C FORWARD -i br-lan -o wlan0 -j ACCEPT 2>/dev/null || \
+            "$IPTABLES" -A FORWARD -i br-lan -o wlan0 -j ACCEPT >> "$LOG" 2>&1 || true
+        "$IPTABLES" -C FORWARD -i wlan0 -o br-lan -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT 2>/dev/null || \
+            "$IPTABLES" -A FORWARD -i wlan0 -o br-lan -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT >> "$LOG" 2>&1 || true
+        log "NAT masquerade + LAN forwarding out wlan0 via iptables fallback"
     fi
 }
 nat_cleanup() {
     "$NFT" delete table ip dzawrt_wifi >> "$LOG" 2>&1 || true
     "$IPTABLES" -t nat -D POSTROUTING -o wlan0 -j MASQUERADE >> "$LOG" 2>&1 || true
+    "$IPTABLES" -D FORWARD -i br-lan -o wlan0 -j ACCEPT >> "$LOG" 2>&1 || true
+    "$IPTABLES" -D FORWARD -i wlan0 -o br-lan -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT >> "$LOG" 2>&1 || true
 }
 dns_setup() {
-    # Farid: Google DNS only, not upstream DNS.
+    # Google DNS only, not upstream DNS.
     dns_list="8.8.8.8 8.8.4.4"
     mkdir -p "$ROOT/tmp/resolv.conf.d" 2>/dev/null || true
     {
@@ -284,7 +298,7 @@ lan_current() { # echoes "ip prefix"
     fi
 }
 subnet_warn_if_conflict() {
-    # Farid: no automatic LAN shift; the user changes the LAN
+    # no automatic LAN shift; the user changes the LAN
     # subnet themselves. Only warn (log + LuCI status card).
     wan_a="$(addr_of wlan0)"; [ -n "$wan_a" ] || return 0
     wan_net="$(net_of "${wan_a%/*}" "${wan_a#*/}")"
