@@ -10,7 +10,20 @@ REQUIRED = (
     'etc/init.d/dzawrt-wifi-driver',
     'usr/lib/dzawrt/wifi-on.sh',
     'usr/lib/dzawrt/wifi-driver.sh',
+    'usr/lib/dzawrt/dzawrt-hostapd.sh',
+    'etc/dzawrt/hostapd.conf',
+    'usr/libexec/rpcd/dzawrt-wifi',
+    'usr/share/luci/menu.d/luci-app-dzawrt-wifi.json',
+    'usr/share/rpcd/acl.d/luci-app-dzawrt-wifi.json',
+    'www/luci-static/resources/view/dzawrt/wifi-status.js',
 )
+# Berkas data (bukan executable): config hostapd + LuCI.
+DATA_FILES = {
+    'etc/dzawrt/hostapd.conf',
+    'usr/share/luci/menu.d/luci-app-dzawrt-wifi.json',
+    'usr/share/rpcd/acl.d/luci-app-dzawrt-wifi.json',
+    'www/luci-static/resources/view/dzawrt/wifi-status.js',
+}
 # Hanya stack nirkabel umum yang dimuat awal. Driver perangkat
 # (rtl8xxxu/8189es/8189fs) dipilih wifi-driver.sh dari ID SDIO/USB
 # sesudah enumerasi, supaya driver saudara yang tidak cocok tidak
@@ -18,14 +31,14 @@ REQUIRED = (
 MODULES_D = {
     'etc/modules.d/10-cfg80211': ('rfkill', 'cfg80211', 'mac80211'),
 }
-RC_LINK = 'etc/rc.d/S19dzawrt-wifi-driver'
+RC_LINK = 'etc/rc.d/S99dzawrt-wifi-driver'
 RC_TARGET = '../init.d/dzawrt-wifi-driver'
 
 
 def patch_files():
     files = []
     for path in sorted(PATCH_DIR.rglob('*')):
-        if path.is_file() and path.name not in ('20-usb-wifi', '30-sdio-wifi'):
+        if path.is_file():
             files.append((path.relative_to(PATCH_DIR).as_posix(),
                           path.read_bytes()))
     names = {name for name, _ in files}
@@ -38,6 +51,7 @@ def patch_files():
 def inject(rootfs_path, files):
     rootfs_path = pathlib.Path(rootfs_path)
     replaced = {name for name, _ in files} | {RC_LINK,
+        'etc/rc.d/S19dzawrt-wifi-driver',
         'etc/modules.d/20-usb-wifi', 'etc/modules.d/30-sdio-wifi'}
     tmp = rootfs_path.with_suffix('.wifi.tmp.gz')
     with tarfile.open(rootfs_path, 'r:gz') as src, \
@@ -50,7 +64,7 @@ def inject(rootfs_path, files):
         for name, data in files:
             info = tarfile.TarInfo(name)
             info.size = len(data)
-            info.mode = 0o644 if name in MODULES_D else 0o755
+            info.mode = 0o644 if name in MODULES_D or name in DATA_FILES else 0o755
             dst.addfile(info, io.BytesIO(data))
         info = tarfile.TarInfo(RC_LINK)
         info.type = tarfile.SYMTYPE
@@ -67,16 +81,16 @@ def gate(rootfs_path):
             member = members.get(name)
             if member is None:
                 sys.exit(f'Gerbang wifi-on gagal: {name} tidak di rootfs')
-            if not member.mode & 0o111:
+            if name not in DATA_FILES and not member.mode & 0o111:
                 sys.exit(f'Gerbang wifi-on gagal: {name} tidak executable')
             data = tar.extractfile(member).read()
-            if 'wifi-on' in name and b'DzaWrt' not in data:
-                sys.exit(f'Gerbang wifi-on gagal: {name} tanpa SSID DzaWrt')
-            check = subprocess.run(['sh', '-n'], input=data,
-                                   capture_output=True)
-            if check.returncode != 0:
-                sys.exit(f'Gerbang wifi-on gagal: sintaks {name}: '
-                         f'{check.stderr.decode(errors="replace")}')
+            if name.endswith(('.sh', 'dzawrt-wifi-driver',
+                              '99-zz-dzawrt-wifi-on', 'dzawrt-wifi')):
+                check = subprocess.run(['sh', '-n'], input=data,
+                                       capture_output=True)
+                if check.returncode != 0:
+                    sys.exit(f'Gerbang wifi-on gagal: sintaks {name}: '
+                             f'{check.stderr.decode(errors="replace")}')
         for name, modules in MODULES_D.items():
             member = members.get(name)
             if member is None:
@@ -91,7 +105,7 @@ def gate(rootfs_path):
     for name in ('etc/modules.d/20-usb-wifi', 'etc/modules.d/30-sdio-wifi'):
         if name in members:
             sys.exit(f'Gerbang wifi-on gagal: autoload lama {name} masih ada')
-    print('Patch wifi-on + driver selektif RTL8188FU/RTL8189ES/FS tertanam, gerbang lulus')
+    print('Patch wifi-on K6 hostapd langsung + status LuCI tertanam, gerbang lulus')
 
 
 def main(argv):

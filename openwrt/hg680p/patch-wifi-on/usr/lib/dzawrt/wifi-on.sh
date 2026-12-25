@@ -1,13 +1,24 @@
 #!/bin/sh
-# Patch wifi-on DzaWrt: AP internal aktif sendiri habis flash.
+# Patch wifi-on DzaWrt K6: AP via hostapd langsung, UCI disabled.
+# Radio hang saat di-up di semua kernel + perbaikan5 tidak boot;
+# prioritas STB pasti boot/LuCI masuk. Script hanya menyiapkan
+# satu radio + AP DzaWrt disabled=1; AP dinyalakan manual
+# dari LuCI. Penanda ap-dicoba dipasang di muka (pre-armed) +
+# sync: bila AP manual hang lalu reboot, pemilih melihat
+# dicoba+config enabled dan mematikan AP SEBELUM memuat driver.
 #
 # Cara kerja:
-# 1. Hanya radio dengan PHY asli di /sys/class/ieee80211 yang
-#    dipertahankan. Section wireless tanpa PHY yang cocok (radio
-#    hantu Generic unknown dari config lama/kernel lain) dibersihkan
-#    beserta interface-nya, supaya Wireless Overview hanya
-#    menampilkan WiFi internal asli.
-# 2. Satu AP DzaWrt aktif di radio asli; AP ganda/SSID OpenWrt
+# 1. Radio asli dikenali dari option phy yang cocok PHY di
+#    /sys/class/ieee80211 ATAU option path hasil `wifi config`
+#    (mis. platform/.../mmc_host/mmc0/mmc0:0001/mmc0:0001:1).
+#    Config nyata HG680P memakai option path TANPA option phy;
+#    versi lama yang hanya mencari option phy selalu menganggap
+#    config belum terbentuk dan AP tidak pernah aktif (temuan
+#    hardware perbaikan2, 2026-12-24).
+# 2. HANYA SATU radio dipertahankan (8189fs memunculkan 2 PHY/
+#    radio0+radio1 dari satu chip; jangan 2 radio).
+#    Radio lain + interface-nya dihapus. Satu AP DzaWrt aktif
+#    di radio pertama; AP ganda/SSID OpenWrt
 #    bawaan dibersihkan. Interface sta tidak diubah.
 # 3. PHY belum muncul (driver belum termuat): berhenti tanpa error,
 #    pasang pemicu hotplug, config tidak dibersihkan dulu.
@@ -25,10 +36,29 @@ HOTPLUG_DIR="$ROOT/etc/hotplug.d/ieee80211"
 HOTPLUG="$HOTPLUG_DIR/99-dzawrt-wifi-on"
 SELF="$ROOT/usr/lib/dzawrt/wifi-on.sh"
 LOG="$ROOT/tmp/dzawrt-wifi-on.log"
+LOG_PERSISTEN="$ROOT/etc/dzawrt-wifi-on.log"
+DZ_CHANNEL="${DZAWRT_WIFI_CHANNEL:-6}"
+DZ_HTMODE="${DZAWRT_WIFI_HTMODE:-HT20}"
 
-log() { echo "wifi-on: $*" >> "$LOG" 2>/dev/null || true; }
+# Kunci anti-reentransi hotplug perbaikan8: hotplug ieee80211
+# bisa memanggil wifi-on bersamaan/berulang; satu saja yang jalan.
+LOCKDIR="$ROOT/tmp/dzawrt-wifi-on.lock"
+mkdir -p "$ROOT/tmp" 2>/dev/null || true
+if ! mkdir "$LOCKDIR" 2>/dev/null; then
+    exit 0
+fi
+trap 'rmdir "$LOCKDIR" 2>/dev/null || true' EXIT INT TERM
 
-[ -f "$MARKER" ] && exit 0
+log() {
+    echo "wifi-on: $*" >> "$LOG" 2>/dev/null || true
+    echo "wifi-on: $*" >> "$LOG_PERSISTEN" 2>/dev/null || true
+    [ -n "$ROOT" ] || logger -t dzawrt-wifi-on "$*" 2>/dev/null || true
+}
+
+# Perbaikan7: marker TIDAK menghentikan script. netifd me-regen
+# radio1 (PHY kedua) sesudah pembersihan pertama (bukti hardware
+# perbaikan6: radio1 lahir lagi tanpa disabled). Hotplug ieee80211
+# harus membersihkan radio lain TIAP kali PHY muncul.
 
 install_hotplug() {
     mkdir -p "$HOTPLUG_DIR" 2>/dev/null || return 0
@@ -44,10 +74,15 @@ EOF
 finish_ok() {
     mkdir -p "$(dirname "$MARKER")" 2>/dev/null || true
     : > "$MARKER" 2>/dev/null || true
-    rm -f "$HOTPLUG" 2>/dev/null || true
-    log "AP DzaWrt aktif di radio asli, patch selesai"
-    if [ "$1" = "hotplug" ]; then
-        ( timeout 20 "$WIFI" reload >> "$LOG" 2>&1 ) &
+    install_hotplug
+    sync 2>/dev/null || true
+    log "satu radio disiapkan, config UCI AP DISABLED (netifd tidak menyentuh radio, K6); AP via hostapd langsung wlan0"
+    # K6: AP hostapd langsung bypass netifd. Penanda anti
+    # hang-loop dipasang dzawrt-hostapd.sh sebelum hostapd,
+    # BUKAN di muka di sini (kalau di muka, boot pertama
+    # langsung dianggap percobaan gagal).
+    if [ -x "$ROOT/usr/lib/dzawrt/dzawrt-hostapd.sh" ]; then
+        "$ROOT/usr/lib/dzawrt/dzawrt-hostapd.sh" hotplug
     fi
     exit 0
 }
@@ -72,36 +107,48 @@ if ! "$UCI" -q show wireless >/dev/null 2>&1; then
     "$WIFI" config >/dev/null 2>&1 || true
 fi
 
-# Radio asli = option phy cocok PHY yang ada. Tanpa section cocok
-# (config hantu semua): bersihkan lalu buat ulang dari PHY asli.
-kept=""
-for radio in $(sections wifi-device); do
-    phy="$("$UCI" -q get "wireless.$radio.phy" 2>/dev/null)"
-    [ -n "$phy" ] || continue
-    case " $phys " in
-        *" $phy "*) kept="$kept $radio" ;;
+# Radio asli: option phy cocok PHY yang ada, ATAU option path
+# menunjuk perangkat platform/SDIO/USB (config hasil wifi config
+# di HG680P memakai path, bukan phy). Hanya radio PERTAMA yang
+# cocok dipertahankan; radio berikutnya (PHY kedua 8189fs)
+# dibersihkan di bawah.
+radio_asli() {
+    phy="$("$UCI" -q get "wireless.$1.phy" 2>/dev/null)"
+    if [ -n "$phy" ]; then
+        case " $phys " in *" $phy "*) return 0 ;; esac
+    fi
+    path="$("$UCI" -q get "wireless.$1.path" 2>/dev/null)"
+    case "$path" in
+        *mmc_host/*|platform/*|*usb*/*) return 0 ;;
     esac
-done
+    return 1
+}
+cari_radio_pertama() {
+    kept=""
+    for radio in $(sections wifi-device); do
+        if radio_asli "$radio"; then
+            kept="$radio"
+            break
+        fi
+    done
+}
+cari_radio_pertama
 if [ -z "$kept" ]; then
+    # Config kosong/hantu semua: buat ulang dari PHY asli.
     for sec in $(sections wifi-iface) $(sections wifi-device); do
         "$UCI" -q delete "wireless.$sec" 2>/dev/null || true
     done
     "$UCI" commit wireless 2>/dev/null || true
     rm -f "$ROOT/etc/config/wireless" 2>/dev/null || true
     "$WIFI" config >/dev/null 2>&1 || true
-    for radio in $(sections wifi-device); do
-        phy="$("$UCI" -q get "wireless.$radio.phy" 2>/dev/null)"
-        [ -n "$phy" ] || continue
-        case " $phys " in
-            *" $phy "*) kept="$kept $radio" ;;
-        esac
-    done
+    cari_radio_pertama
 fi
 if [ -z "$kept" ]; then
     install_hotplug
     log "PHY ada tetapi config radio belum terbentuk, menunggu hotplug"
     exit 0
 fi
+log "radio dipertahankan (satu-satunya): $kept"
 
 changed=0
 # Bersihkan radio hantu + interface-nya.
@@ -116,17 +163,25 @@ for radio in $(sections wifi-device); do
             done
             "$UCI" -q delete "wireless.$radio" 2>/dev/null || true
             changed=1
-            log "radio hantu $radio dibersihkan"
+            log "radio lain/hantu $radio dibersihkan (hanya satu radio)"
             ;;
     esac
 done
 
-first_radio="$(echo $kept | cut -d' ' -f1)"
+first_radio="$kept"
 for radio in $kept; do
-    "$UCI" set "wireless.$radio.disabled=0" 2>/dev/null && changed=1
-    if [ -z "$("$UCI" -q get "wireless.$radio.country" 2>/dev/null)" ]; then
-        "$UCI" set "wireless.$radio.country=ID" 2>/dev/null || true
-    fi
+    # K6: UCI radio SELALU disabled, netifd tidak boleh
+    # menyentuh radio; AP hostapd langsung yang bekerja.
+    "$UCI" set "wireless.$radio.disabled=1" 2>/dev/null && changed=1
+    "$UCI" set "wireless.$radio.country=ID" 2>/dev/null || true
+    [ -n "$DZ_CHANNEL" ] && "$UCI" set "wireless.$radio.channel=$DZ_CHANNEL" 2>/dev/null || true
+    [ -n "$DZ_HTMODE" ] && "$UCI" set "wireless.$radio.htmode=$DZ_HTMODE" 2>/dev/null || true
+    "$UCI" set "wireless.$radio.txpower=10" 2>/dev/null || true
+    "$UCI" set "wireless.$radio.legacy_rates=1" 2>/dev/null || true
+    "$UCI" set "wireless.$radio.noscan=1" 2>/dev/null || true
+    "$UCI" set "wireless.$radio.beacon_int=100" 2>/dev/null || true
+    "$UCI" set "wireless.$radio.cell_density=0" 2>/dev/null || true
+    "$UCI" -q delete "wireless.$radio.ht_capab" 2>/dev/null || true
 done
 
 ap_kept=""
@@ -138,9 +193,15 @@ for iface in $(sections wifi-iface); do
             if [ -z "$ap_kept" ] && [ "$dev" = "$first_radio" ]; then
                 ap_kept="$iface"
                 "$UCI" set "wireless.$iface.mode=ap" 2>/dev/null || true
-                "$UCI" set "wireless.$iface.disabled=0" 2>/dev/null || true
+                "$UCI" set "wireless.$iface.disabled=1" 2>/dev/null || true
                 "$UCI" set "wireless.$iface.ssid=DzaWrt" 2>/dev/null || true
                 "$UCI" set "wireless.$iface.network=lan" 2>/dev/null || true
+                "$UCI" set "wireless.$iface.encryption=none" 2>/dev/null || true
+                "$UCI" set "wireless.$iface.ieee80211w=0" 2>/dev/null || true
+                "$UCI" set "wireless.$iface.short_preamble=0" 2>/dev/null || true
+                "$UCI" set "wireless.$iface.maxassoc=8" 2>/dev/null || true
+                "$UCI" set "wireless.$iface.hidden=0" 2>/dev/null || true
+                "$UCI" set "wireless.$iface.isolate=0" 2>/dev/null || true
             else
                 "$UCI" -q delete "wireless.$iface" 2>/dev/null || true
                 log "AP ganda $iface dibersihkan"
@@ -160,7 +221,12 @@ if [ -z "$ap_kept" ]; then
     "$UCI" set "wireless.$sec.network=lan" 2>/dev/null || true
     "$UCI" set "wireless.$sec.ssid=DzaWrt" 2>/dev/null || true
     "$UCI" set "wireless.$sec.encryption=none" 2>/dev/null || true
-    "$UCI" set "wireless.$sec.disabled=0" 2>/dev/null || true
+    "$UCI" set "wireless.$sec.ieee80211w=0" 2>/dev/null || true
+    "$UCI" set "wireless.$sec.short_preamble=0" 2>/dev/null || true
+    "$UCI" set "wireless.$sec.maxassoc=8" 2>/dev/null || true
+    "$UCI" set "wireless.$sec.hidden=0" 2>/dev/null || true
+    "$UCI" set "wireless.$sec.isolate=0" 2>/dev/null || true
+    "$UCI" set "wireless.$sec.disabled=1" 2>/dev/null || true
     changed=1
     log "interface AP dibuat untuk $first_radio"
 fi

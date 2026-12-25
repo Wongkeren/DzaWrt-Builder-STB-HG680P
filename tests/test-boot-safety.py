@@ -32,7 +32,8 @@ def localize(script, root):
     """Alihkan path absolut script tertanam ke rootfs tiruan."""
     root = str(root)
     for old in ('/tmp/dzawrt-firstboot.lock', '/usr/libexec/',
-                '/etc/openclash', '/etc/init.d/wwand', '/root/'):
+                '/etc/openclash', '/etc/init.d/wwand',
+                '/etc/dzawrt-firstboot', '/root/'):
         script = script.replace(old, root + old)
     return script
 
@@ -164,7 +165,7 @@ def test_installer_exit():
 def test_flock_bounded_and_retry():
     with tempfile.TemporaryDirectory() as td:
         root = pathlib.Path(td)
-        marker = root / 'root/dzawrt-apps/.installed'
+        marker = root / 'etc/dzawrt-firstboot/apps.installed'
         log = root / 'root/dzawrt-apps/install.log'
         ran = root / 'installer-ran'
         write_exec(root / 'usr/libexec/dzawrt-firstboot-apps',
@@ -192,8 +193,13 @@ def test_flock_bounded_and_retry():
         # Boot berikutnya dicoba lagi; kali ini sukses -> penanda.
         write_exec(root / 'usr/libexec/dzawrt-firstboot-apps',
                    '#!/bin/sh\nexit 0\n')
+        (root / 'root/dzawrt-apps').mkdir(parents=True, exist_ok=True)
+        (root / 'root/dzawrt.sh').write_text('sisa')
         run_init(apps.INIT_APPS, root, {'DZAWRT_FLOCK_WAIT': '5'})
         assert wait_for(lambda: marker.exists())
+        # Sisa installer di /root dibersihkan sesudah sukses.
+        assert not (root / 'root/dzawrt-apps').exists()
+        assert not (root / 'root/dzawrt.sh').exists()
     print('PASS flock-berbatas-gagal-coba-lagi')
 
 
@@ -212,14 +218,14 @@ def test_fd_not_inherited():
         try:
             run_init(apps.INIT_APPS, root, {'DZAWRT_FLOCK_WAIT': '5'})
             assert wait_for(
-                lambda: (root / 'root/dzawrt-apps/.installed').exists())
+                lambda: (root / 'etc/dzawrt-firstboot/apps.installed').exists())
             assert wait_for(lambda: pidfile.exists())
             # Installer berikutnya langsung dapat kunci walau anak
             # installer pertama masih hidup.
             t0 = time.time()
             run_init(apps.INIT_WWAND, root, {'DZAWRT_FLOCK_WAIT': '3'})
             assert wait_for(
-                lambda: (root / 'root/wwand-packages/.installed')
+                lambda: (root / 'etc/dzawrt-firstboot/wwand.installed')
                 .exists(), timeout=5)
             assert time.time() - t0 < 5
         finally:
@@ -242,7 +248,7 @@ def test_hanging_installer_luci_answers():
             (root / 'tmp').mkdir()
             write_exec(root / 'usr/libexec/dzawrt-firstboot-packages',
                        '#!/bin/sh\nsleep 30\n')
-            marker = root / 'root/dzawrt-packages/.installed'
+            marker = root / 'etc/dzawrt-firstboot/packages.installed'
             log = root / 'root/dzawrt-packages/install.log'
             # 5 siklus reboot simulasi: installer selalu menggantung,
             # start() selalu kembali segera, LuCI tiruan selalu
@@ -576,10 +582,7 @@ def test_10_reboots():
                        f'#!/bin/sh\necho {name} >> {runs}\n{body}\n')
 
         def marker(name):
-            folder = {'packages': 'dzawrt-packages',
-                      'apps': 'dzawrt-apps',
-                      'wwand': 'wwand-packages'}[name]
-            return root / f'root/{folder}/.installed'
+            return root / f'etc/dzawrt-firstboot/{name}.installed'
 
         def run_count(name):
             if not runs.exists():

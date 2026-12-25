@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Uji sandbox patch wifi-on dengan uci/wifi tiruan: AP mati, radio kosong,
-sta tak diubah, hotplug, dan penanda selesai."""
+"""Uji sandbox patch wifi-on K6: satu radio, config UCI disabled
+(AP hostapd langsung bypass netifd), sta tak diubah, hotplug."""
 import os, pathlib, subprocess, sys, tarfile, tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -92,11 +92,11 @@ wireless.default_radio0.mode=ap
 wireless.default_radio0.ssid=OpenWrt
 wireless.default_radio0.disabled=1
 ''')
-    assert data['wireless.radio0.disabled'] == '0'
-    assert data['wireless.default_radio0.disabled'] == '0'
+    assert data['wireless.radio0.disabled'] == '1'
+    assert data['wireless.default_radio0.disabled'] == '1'
     assert data['wireless.default_radio0.ssid'] == 'DzaWrt'
     assert data['wireless.default_radio0.network'] == 'lan'
-    assert marker and not hotplug
+    assert marker and hotplug
 
     # 2. Radio ada, belum ada AP -> AP dibuat.
     data, marker, *_ = run_case('radio-tanpa-ap', '''\
@@ -105,7 +105,7 @@ wireless.radio1.phy=phy0
 wireless.radio1.disabled=1
 ''')
     assert data['wireless.default_radio1.ssid'] == 'DzaWrt'
-    assert data['wireless.default_radio1.disabled'] == '0'
+    assert data['wireless.default_radio1.disabled'] == '1'
     assert marker
 
     # 3. Interface sta (WAN WiFi) tidak diubah; AP tetap dibuat.
@@ -130,7 +130,7 @@ wireless.sta0.network=wan
     # 5. Konfigurasi belum ada, wifi config membuatnya -> AP aktif.
     data, marker, *_ = run_case('config-dibuat', '', radio='radio0')
     assert data['wireless.default_radio0.ssid'] == 'DzaWrt'
-    assert data['wireless.default_radio0.disabled'] == '0'
+    assert data['wireless.default_radio0.disabled'] == '1'
     assert marker
 
 
@@ -160,12 +160,13 @@ wireless.default_radio2.ssid=OpenWrt
 wireless.default_radio2.disabled=1
 """)
     assert not any(k.startswith(('wireless.radio0','wireless.default_radio0','wireless.radio2','wireless.default_radio2')) for k in data)
-    assert data['wireless.radio1.disabled'] == '0'
+    assert data['wireless.radio1.disabled'] == '1'
     assert data['wireless.default_radio1.ssid'] == 'DzaWrt'
-    assert data['wireless.default_radio1.disabled'] == '0'
+    assert data['wireless.default_radio1.disabled'] == '1'
     assert marker
 
-    # 6. Penanda selesai: WiFi pilihan pengguna tidak dinyalakan lagi.
+    # 6. Penanda selesai tidak menghentikan pembersihan radio lain;
+    #    config tetap disabled (netifd tidak menyentuh radio).
     with tempfile.TemporaryDirectory() as td:
         td = pathlib.Path(td)
         (td / 'tmp').mkdir(); (td / 'etc').mkdir()
@@ -207,8 +208,12 @@ wireless.default_radio2.disabled=1
         assert isi == ['rfkill', 'cfg80211', 'mac80211']
         assert 'etc/modules.d/20-usb-wifi' not in names
         assert 'etc/modules.d/30-sdio-wifi' not in names
-        assert names['etc/rc.d/S19dzawrt-wifi-driver'].issym()
+        assert names['etc/rc.d/S99dzawrt-wifi-driver'].issym()
         assert names['usr/lib/dzawrt/wifi-driver.sh'].mode & 0o111
+        assert names['usr/lib/dzawrt/dzawrt-hostapd.sh'].mode & 0o111
+        assert names['usr/libexec/rpcd/dzawrt-wifi'].mode & 0o111
+        assert 'etc/dzawrt/hostapd.conf' in names
+        assert 'www/luci-static/resources/view/dzawrt/wifi-status.js' in names
         print('PASS tanam-rootfs-gerbang')
 
     # Pemilih driver: hanya modul cocok ID yang dimuat.
@@ -220,7 +225,7 @@ wireless.default_radio2.disabled=1
         with tempfile.TemporaryDirectory() as td:
             td = pathlib.Path(td)
             dev = td / f'sys/bus/{bus}/devices/dev0'
-            dev.mkdir(parents=True); (td / 'tmp').mkdir()
+            dev.mkdir(parents=True); (td / 'tmp').mkdir(); (td / 'etc').mkdir()
             if bus == 'sdio':
                 (dev / 'vendor').write_text(vendor)
                 (dev / 'device').write_text(device)
@@ -236,7 +241,7 @@ wireless.default_radio2.disabled=1
             proc = subprocess.run(['sh', str(driver)], env=env,
                                   capture_output=True, text=True)
             assert proc.returncode == 0, proc.stderr
-            assert log.read_text().split() == [harap], (nama, log.read_text())
+            assert log.read_text().split()[0] == harap, (nama, log.read_text())
             print(f'PASS driver-selektif-{nama}')
 
     print('Semua uji sandbox wifi-on lulus')

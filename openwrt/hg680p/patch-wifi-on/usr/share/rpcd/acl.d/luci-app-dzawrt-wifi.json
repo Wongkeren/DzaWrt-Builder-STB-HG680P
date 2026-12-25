@@ -1,0 +1,1 @@
+{"luci-app-dzawrt-wifi":{"description":"Grant access to DzaWrt direct-hostapd WiFi status","read":{"ubus":{"dzawrt-wifi":["status"]}}}}

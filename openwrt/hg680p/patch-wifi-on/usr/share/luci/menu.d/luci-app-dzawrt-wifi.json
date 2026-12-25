@@ -1,0 +1,1 @@
+{"admin/network/dzawrt-wifi":{"action":{"path":"dzawrt/wifi-status","type":"view"},"depends":{"acl":["luci-app-dzawrt-wifi"]},"order":15,"title":"WiFi DzaWrt"}}

@@ -115,12 +115,25 @@ for f in dist/*.img.gz; do
 done
 ls -lh dist
 for f in dist/*.img.gz; do gzip -t "$f"; done
-# Driver 8189es/fs ditanam ke partisi rootfs image; WiFi menyala
-# berarti wajib ikut, folder compile tidak ada = build gagal jelas.
+# Driver 8189es/fs: kernel 6.18 memakai 8189fs in-tree (compile
+# eksternal gagal API cfg80211), kernel lain ditanam hasil compile
+# noconcurrent. Keduanya postprocess sama: autoload pengganggu
+# dihapus, alias SDIO dinetralkan, depmod diregenerasi, DTB 50MHz.
+# WiFi menyala berarti wajib ikut; gagal = build gagal jelas.
 if [ "$wifi_internal" = "true" ] && [ "${DZA_SKIP_8189:-}" != "1" ]; then
-  echo "Tanam driver RTL8189ES/FS ke image..."
-  python3 "$(dirname "$0")/inject-8189-image.py" \
-    --modules "${DZA_8189_DIR:-wifi-8189}" dist/*.img.gz
+  case "$kernel" in
+    6.18.*)
+      echo "Postprocess driver 8189fs in-tree kernel 6.18..."
+      python3 "$(dirname "$0")/inject-8189-image.py" --intree dist/*.img.gz
+      ;;
+    *)
+      echo "Tanam driver RTL8189ES/FS noconcurrent ke image..."
+      python3 "$(dirname "$0")/inject-8189-image.py" \
+        --modules "${DZA_8189_DIR:-wifi-8189}" dist/*.img.gz
+      ;;
+  esac
+  echo "Patch DTB SDIO konservatif 50MHz..."
+  python3 "$(dirname "$0")/patch-dtb-image.py" dist/*.img.gz
 fi
 echo "Verifikasi boot image..."
 # Gerbang verifikasi boot: FAT32 wajib berisi zImage/uInitrd/DTB p212,
@@ -173,8 +186,8 @@ if [ "$panel_dzawrt" = "true" ] || [ "$jarviswrt" = "true" ] || [ "$optimasi_sta
 fi
 if [ "$wifi_internal" = "true" ]; then
   tambah_update \
-    "Added internal Wi-Fi startup for RTL8188FU and RTL8189ES/FS hardware, including ordered driver autoload and the DzaWrt access point after flashing." \
-    "Menambahkan penyalaan Wi-Fi internal untuk perangkat RTL8188FU dan RTL8189ES/FS, termasuk autoload driver berurutan dan access point DzaWrt sesudah flash."
+    "Added internal Wi-Fi for RTL8188FU and RTL8189ES/FS: single-radio driver selection, direct hostapd DzaWrt access point bypassing netifd, and LuCI WiFi status." \
+    "Menambahkan Wi-Fi internal RTL8188FU dan RTL8189ES/FS: pemilih driver satu radio, access point DzaWrt hostapd langsung bypass netifd, dan status WiFi di LuCI."
 else
   tambah_update \
     "Configured this image without internal Wi-Fi packages or the Wi-Fi startup patch." \

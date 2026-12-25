@@ -15,17 +15,50 @@ packaging ophub terkini, mkfs.btrfs) ditulis lewat loop mount
   modules.alias (alias SDIO) bila belum ada
 
 Pemilih driver di rootfs (wifi-driver.sh, patch wifi-on)
-memuat hanya modul yang cocok ID SDIO sesudah enumerasi. Gerbang akhir membaca kembali image:
-kedua .ko wajib ada di partisi rootfs, vermagic-nya wajib sama
-dengan manifest hasil compile, dan modules.dep/alias wajib
-menyebut keduanya. Gagal di sini menggagalkan build dengan pesan
-jelas, bukan menerbitkan image tanpa driver RTL8189ES/FS.
+memuat hanya modul yang cocok ID SDIO sesudah enumerasi.
+Autoload etc/modules.d/{8189es,8189fs,rtl8188fu,s9082c,ssv6051}
+dihapus sesudah packaging (autoload 8189es pernah memblokir
+registrasi 8189fs; s9082c/ssv6051 pengganggu SDIO), alias SDIO
+di dalam .ko dinetralkan (alias=sdio: -> alias=xxxx:, panjang
+sama) supaya depmod tidak menanam ulang alias autoload, lalu
+indeks modul diregenerasi dengan depmod (menghapus .bin saja
+membuat modprobe nama gagal, terbukti hardware 2026-12-24).
+Mode --intree (kernel 6.18): driver 8189fs bawaan kernel dipakai,
+tanpa compile/tanam eksternal; postprocess yang sama berlaku.
+Gerbang akhir membaca kembali image. Gagal di sini menggagalkan
+build dengan pesan jelas.
 """
 import argparse, gzip, json, os, pathlib, re, shutil, struct
 import subprocess, sys, tempfile
 
 SUBDIR = 'kernel/drivers/net/wireless/realtek/8189'
 DEP = 'kernel/net/wireless/cfg80211.ko kernel/net/rfkill/rfkill.ko'
+AUTOLOAD_HAPUS = ('8189es', '8189fs', 'rtl8188fu', 's9082c', 'ssv6051')
+
+
+def lumpuhkan_alias(data):
+    return data.replace(b'alias=sdio:', b'alias=xxxx:')
+
+
+def jalankan_depmod(basis, uts, sudo=False):
+    if shutil.which('depmod') is None:
+        gagal('depmod (paket kmod) tidak ditemukan di runner')
+    cmd = (_sudo() if sudo else []) + ['depmod', '-b', str(basis), uts]
+    proc = subprocess.run(cmd, capture_output=True, text=True)
+    if proc.returncode != 0:
+        gagal(f'depmod gagal untuk {uts}: '
+              f'{(proc.stdout + proc.stderr).strip()[-300:]}')
+    dasar = pathlib.Path(basis) / 'lib/modules' / uts
+    for binf in ('modules.alias.bin', 'modules.dep.bin'):
+        if not (dasar / binf).exists():
+            gagal(f'{binf} tidak ada sesudah depmod')
+    abin = (dasar / 'modules.alias.bin').read_bytes()
+    for pola in (b'024Cd8179', b'024CdF179', b'024cd8179', b'024cdf179'):
+        if pola in abin:
+            gagal(f'alias SDIO 8189 {pola} masih di modules.alias.bin')
+    dbin = (dasar / 'modules.dep.bin').read_bytes()
+    if b'8189fs' not in dbin:
+        gagal('8189fs tidak ada di modules.dep.bin sesudah depmod')
 
 
 def gagal(pesan):
@@ -130,12 +163,70 @@ def _sudo():
     return [] if os.geteuid() == 0 else ['sudo', '-n']
 
 
-def tanam_btrfs(partisi_file, folder, manifest, uts, kerja):
-    """Tanam driver ke partisi btrfs lewat loop mount.
+def postprocess_mnt(mnt, uts, folder, manifest, tulis):
+    """Hapus autoload, netralkan alias, depmod. mnt = rootfs terpasang."""
+    dasar = mnt / 'lib/modules' / uts
+    for nama in AUTOLOAD_HAPUS:
+        p = mnt / 'etc/modules.d' / nama
+        if p.exists() or p.is_symlink():
+            tulis(['rm', '-f', str(p)])
+            print(f'hapus etc/modules.d/{nama} (autoload pengganggu)')
+    if folder is not None:
+        tujuan = dasar / SUBDIR
+        tulis(['mkdir', '-p', str(tujuan)])
+        for nama in ('8189es', '8189fs'):
+            data = lumpuhkan_alias((folder / f'{nama}.ko').read_bytes())
+            lokal = tujuan.parent / f'{nama}.ko.tmp-dzawrt'
+            # Tulis lewat tee sudo: partisi milik root di runner.
+            tulis(['tee', str(tujuan / f'{nama}.ko')],
+                  masukan=data.decode('latin1'))
+            tulis(['ln', '-sf', f'{SUBDIR}/{nama}.ko',
+                   str(dasar / f'{nama}.ko')])
+    else:
+        # In-tree 6.18: netralkan alias .ko bawaan kernel di tempat.
+        ditemukan = []
+        for ko in dasar.rglob('8189*.ko'):
+            if ko.is_symlink():
+                continue
+            data = ko.read_bytes()
+            if b'alias=sdio:' in data:
+                tulis(['tee', str(ko)],
+                      masukan=lumpuhkan_alias(data).decode('latin1'))
+            ditemukan.append(ko.name)
+        if '8189fs.ko' not in ditemukan:
+            gagal(f'8189fs.ko in-tree tidak ditemukan di lib/modules/{uts}; '
+                  'kernel ini tidak membawa driver in-tree')
+        print(f'driver in-tree ditemukan: {sorted(ditemukan)}')
+    jalankan_depmod(mnt, uts, sudo=True)
+    # Gerbang baca kembali.
+    for nama in AUTOLOAD_HAPUS:
+        if (mnt / 'etc/modules.d' / nama).exists():
+            gagal(f'etc/modules.d/{nama} masih ada sesudah postprocess')
+    if folder is not None:
+        for nama in ('8189es', '8189fs'):
+            data = (dasar / SUBDIR / f'{nama}.ko').read_bytes()
+            if b'alias=sdio:' in data:
+                gagal(f'alias SDIO {nama}.ko belum dinetralkan')
+            m = re.search(rb'vermagic=([^\x00]+)', data)
+            vermagic = (m.group(1).decode(errors='replace').strip()
+                        if m else '')
+            if vermagic != manifest['vermagic']:
+                gagal(f'vermagic {nama}.ko di image {vermagic!r} != '
+                      f"manifest {manifest['vermagic']!r}")
+    dep = (dasar / 'modules.dep').read_text(errors='replace')
+    if '8189fs.ko' not in dep:
+        gagal('modules.dep tidak menyebut 8189fs.ko sesudah depmod')
+    alias = (dasar / 'modules.alias').read_text(errors='replace')
+    if re.search(r'alias\s+sdio:\S*\s+8189(es|fs)\s*$', alias, re.M):
+        gagal('modules.alias masih memuat alias SDIO 8189')
 
-    Mengembalikan True bila partisi ini rootfs yang dicari
-    (lib/modules/<uts> ada) dan penanaman + gerbang lulus,
-    False bila bukan rootfs itu. Gagal tanam = gagal jelas.
+
+def tanam_btrfs(partisi_file, folder, manifest, uts, kerja):
+    """Postprocess partisi btrfs lewat loop mount.
+
+    uts None (mode in-tree): utsrelease diambil dari satu-satunya
+    folder lib/modules/<uts> di rootfs. Mengembalikan True bila
+    partisi ini rootfs yang dicari, False bila bukan.
     """
     mnt = kerja / 'mnt-rootfs'
     mnt.mkdir(exist_ok=True)
@@ -147,59 +238,26 @@ def tanam_btrfs(partisi_file, folder, manifest, uts, kerja):
         gagal('gagal loop-mount partisi rootfs btrfs: '
               f'{(proc.stdout + proc.stderr).strip()[-300:]}')
     def tulis(args, masukan=None):
-        # Partisi terpasang milik root; di runner pengguna biasa
-        # menulis lewat sudo, sama seperti mount-nya.
-        proc = subprocess.run(_sudo() + args, input=masukan,
-                              capture_output=True, text=True)
+        # masukan str latin1 = byte mentah .ko lewat tee.
+        data = masukan.encode('latin1') if isinstance(masukan, str) else masukan
+        proc = subprocess.run(_sudo() + args, input=data,
+                              capture_output=True)
         if proc.returncode != 0:
             gagal(f'gagal menulis ke partisi rootfs btrfs '
                   f'({" ".join(args)}): '
-                  f'{(proc.stdout + proc.stderr).strip()[-300:]}')
+                  f'{(proc.stdout + proc.stderr).decode(errors="replace").strip()[-300:]}')
 
     try:
-        dasar = mnt / 'lib/modules' / uts
-        if not dasar.is_dir():
+        if uts is None:
+            modul_dir = mnt / 'lib/modules'
+            calon = [d.name for d in modul_dir.iterdir() if d.is_dir()] \
+                if modul_dir.is_dir() else []
+            if len(calon) != 1:
+                return False
+            uts = calon[0]
+        if not (mnt / 'lib/modules' / uts).is_dir():
             return False
-        tujuan = dasar / SUBDIR
-        tulis(['mkdir', '-p', str(tujuan)])
-        for nama in ('8189es', '8189fs'):
-            tulis(['cp', '-f', str(folder / f'{nama}.ko'),
-                   str(tujuan / f'{nama}.ko')])
-            # Packaging menautkan semua .ko ke folder modul teratas.
-            tulis(['ln', '-sf', f'{SUBDIR}/{nama}.ko',
-                   str(dasar / f'{nama}.ko')])
-        for berkas, baris in (
-                ('modules.dep',
-                 [f'{SUBDIR}/{nama}.ko: {DEP}'
-                  for nama in ('8189es', '8189fs')]),
-                ('modules.alias',
-                 [f"alias {manifest['modul'][nama]['alias']} {nama}"
-                  for nama in ('8189es', '8189fs')])):
-            lokal = dasar / berkas
-            isi = (lokal.read_text(errors='replace')
-                   if lokal.exists() else '')
-            tambah = [b for b in baris if b not in isi]
-            if tambah:
-                if isi and not isi.endswith('\n'):
-                    isi += '\n'
-                tulis(['tee', str(lokal)],
-                      masukan=isi + '\n'.join(tambah) + '\n')
-        # Gerbang: baca kembali dari partisi terpasang.
-        for nama in ('8189es', '8189fs'):
-            data = (tujuan / f'{nama}.ko').read_bytes()
-            m = re.search(rb'vermagic=([^\x00]+)', data)
-            vermagic = (m.group(1).decode(errors='replace').strip()
-                        if m else '')
-            if vermagic != manifest['vermagic']:
-                gagal(f'vermagic {nama}.ko di image {vermagic!r} != '
-                      f"manifest {manifest['vermagic']!r}")
-        for berkas, wajib in (
-                ('modules.dep', ('8189es.ko', '8189fs.ko')),
-                ('modules.alias', ('8189es', '8189fs'))):
-            isi = (dasar / berkas).read_text(errors='replace')
-            for kata in wajib:
-                if kata not in isi:
-                    gagal(f'{berkas} di image tidak menyebut {kata}')
+        postprocess_mnt(mnt, uts, folder, manifest, tulis)
         subprocess.run(['sync'], capture_output=True)
         return True
     finally:
@@ -210,17 +268,87 @@ def tanam_btrfs(partisi_file, folder, manifest, uts, kerja):
                   f'{(proc.stdout + proc.stderr).strip()[-300:]}')
 
 
-def injeksi(image_gz, folder_modul):
-    folder = pathlib.Path(folder_modul)
-    manifest_file = folder / 'manifest.json'
-    if not manifest_file.exists():
-        gagal(f'{manifest_file} tidak ada; langkah compile driver '
-              '8189es/fs belum jalan atau gagal')
-    manifest = json.loads(manifest_file.read_text())
-    uts = manifest['utsrelease']
-    for nama in ('8189es', '8189fs'):
-        if not (folder / f'{nama}.ko').exists():
-            gagal(f'{nama}.ko tidak ada di {folder}')
+def postprocess_ext(partisi_file, uts, folder, manifest, kerja):
+    """Postprocess rootfs ext lewat debugfs + depmod pohon terekstrak."""
+    dasar = f'/lib/modules/{uts}'
+    for nama in AUTOLOAD_HAPUS:
+        debugfs(partisi_file, f'rm /etc/modules.d/{nama}', tulis=True)
+    if folder is not None:
+        jalur = dasar
+        for bagian in SUBDIR.split('/'):
+            jalur += '/' + bagian
+            debugfs(partisi_file, f'mkdir {jalur}', tulis=True)
+        for nama in ('8189es', '8189fs'):
+            lokal = kerja / f'{nama}-netral.ko'
+            lokal.write_bytes(
+                lumpuhkan_alias((folder / f'{nama}.ko').read_bytes()))
+            tanam_satu(partisi_file, lokal, f'{dasar}/{SUBDIR}/{nama}.ko')
+    # Ekstrak pohon modul, depmod di sana, tulis kembali indeksnya.
+    pohon = kerja / 'pohon'
+    (pohon / 'lib/modules').mkdir(parents=True)
+    proc = debugfs(partisi_file,
+                   f'rdump {dasar} {pohon}/lib/modules')
+    if not (pohon / 'lib/modules' / uts).is_dir():
+        gagal(f'pohon modul {dasar} gagal diekstrak dari rootfs ext: '
+              f'{(proc.stdout + proc.stderr).strip()[-300:]}')
+    if folder is None:
+        ditemukan = []
+        for ko in (pohon / 'lib/modules' / uts).rglob('8189*.ko'):
+            if ko.is_symlink():
+                continue
+            data = ko.read_bytes()
+            if b'alias=sdio:' in data:
+                ko.write_bytes(lumpuhkan_alias(data))
+                rel = ko.relative_to(pohon).as_posix()
+                tanam_satu(partisi_file, ko, '/' + rel)
+            ditemukan.append(ko.name)
+        if '8189fs.ko' not in ditemukan:
+            gagal(f'8189fs.ko in-tree tidak ditemukan di lib/modules/{uts}')
+    jalankan_depmod(pohon, uts)
+    for berkas in ('modules.dep', 'modules.alias', 'modules.dep.bin',
+                   'modules.alias.bin', 'modules.symbols',
+                   'modules.symbols.bin', 'modules.builtin.bin',
+                   'modules.builtin.alias.bin', 'modules.devname',
+                   'modules.softdep'):
+        lokal = pohon / 'lib/modules' / uts / berkas
+        if lokal.exists():
+            tanam_satu(partisi_file, lokal, f'{dasar}/{berkas}')
+    # Gerbang baca kembali.
+    sisa = daftar(partisi_file, '/etc/modules.d')
+    for nama in AUTOLOAD_HAPUS:
+        if nama in sisa:
+            gagal(f'etc/modules.d/{nama} masih ada sesudah postprocess')
+    if folder is not None:
+        for nama in ('8189es', '8189fs'):
+            kembali = kerja / f'{nama}-kembali.ko'
+            if not ambil(partisi_file, f'{dasar}/{SUBDIR}/{nama}.ko',
+                         kembali):
+                gagal(f'{nama}.ko tidak terbaca kembali dari image')
+            data = kembali.read_bytes()
+            if b'alias=sdio:' in data:
+                gagal(f'alias SDIO {nama}.ko belum dinetralkan')
+            m = re.search(rb'vermagic=([^\x00]+)', data)
+            vermagic = (m.group(1).decode(errors='replace').strip()
+                        if m else '')
+            if vermagic != manifest['vermagic']:
+                gagal(f'vermagic {nama}.ko di image {vermagic!r} != '
+                      f"manifest {manifest['vermagic']!r}")
+
+
+def injeksi(image_gz, folder_modul, intree=False):
+    if intree:
+        folder, manifest, uts = None, None, None
+    else:
+        folder = pathlib.Path(folder_modul)
+        manifest_file = folder / 'manifest.json'
+        if not manifest_file.exists():
+            gagal(f'{manifest_file} tidak ada; langkah compile driver '
+                  '8189es/fs belum jalan atau gagal')
+        manifest = json.loads(manifest_file.read_text())
+        uts = manifest['utsrelease']
+        for nama in ('8189es', '8189fs'):
+            if not (folder / f'{nama}.ko').exists():
+                gagal(f'{nama}.ko tidak ada di {folder}')
     with tempfile.TemporaryDirectory() as td:
         kerja = pathlib.Path(td)
         img = kerja / 'image.img'
@@ -240,71 +368,26 @@ def injeksi(image_gz, folder_modul):
                     sisa -= len(chunk)
             fs = deteksi_fs(calon)
             if fs == 'btrfs':
-                # Packaging ophub terkini: rootfs btrfs, debugfs
-                # tidak bisa membacanya; tanam lewat loop mount.
                 if tanam_btrfs(calon, folder, manifest, uts, kerja):
                     rootfs = (offset, ukuran, calon)
                     break
                 continue
-            if fs == 'ext' and uts in daftar(calon, '/lib/modules'):
-                rootfs = (offset, ukuran, calon)
-                break
+            if fs == 'ext':
+                modul = daftar(calon, '/lib/modules')
+                if uts is not None and uts in modul:
+                    rootfs = (offset, ukuran, calon)
+                    break
+                if uts is None and len(modul) == 1:
+                    uts = modul[0]
+                    rootfs = (offset, ukuran, calon)
+                    break
         if rootfs is None:
-            gagal(f'partisi rootfs dengan lib/modules/{uts} tidak '
-                  'ditemukan di image; kernel image tidak sama dengan '
-                  'kernel hasil compile driver')
+            gagal('partisi rootfs dengan lib/modules'
+                  + (f'/{uts}' if uts else '')
+                  + ' tidak ditemukan di image')
         offset, ukuran, partisi_file = rootfs
-        if deteksi_fs(partisi_file) == 'btrfs':
-            with open(partisi_file, 'rb') as src, \
-                    open(img, 'r+b') as dst:
-                dst.seek(offset)
-                shutil.copyfileobj(src, dst, 1 << 20)
-            tmp_gz = kerja / 'image-baru.img.gz'
-            with open(img, 'rb') as src, gzip.open(tmp_gz, 'wb') as dst:
-                shutil.copyfileobj(src, dst, 1 << 20)
-            shutil.move(tmp_gz, image_gz)
-            print(f'Driver 8189es/fs tertanam di {image_gz} '
-                  f'(lib/modules/{uts}/{SUBDIR}/, partisi btrfs), '
-                  'gerbang image lulus')
-            return
-        dasar = f'/lib/modules/{uts}'
-        jalur = dasar
-        for bagian in SUBDIR.split('/'):
-            jalur += '/' + bagian
-            debugfs(partisi_file, f'mkdir {jalur}', tulis=True)
-        for nama in ('8189es', '8189fs'):
-            tanam_satu(partisi_file, folder / f'{nama}.ko',
-                       f'{dasar}/{SUBDIR}/{nama}.ko')
-        perbarui_teks(
-            partisi_file, f'{dasar}/modules.dep',
-            [f'{SUBDIR}/{nama}.ko: {DEP}' for nama in ('8189es', '8189fs')],
-            kerja)
-        perbarui_teks(
-            partisi_file, f'{dasar}/modules.alias',
-            [f"alias {manifest['modul'][nama]['alias']} {nama}"
-             for nama in ('8189es', '8189fs')], kerja)
-        # Gerbang: baca kembali dari partisi, bukan dari folder compile.
-        for nama in ('8189es', '8189fs'):
-            kembali = kerja / f'{nama}-kembali.ko'
-            if not ambil(partisi_file, f'{dasar}/{SUBDIR}/{nama}.ko',
-                         kembali):
-                gagal(f'{nama}.ko tidak terbaca kembali dari image')
-            data = kembali.read_bytes()
-            m = re.search(rb'vermagic=([^\x00]+)', data)
-            vermagic = m.group(1).decode(errors='replace').strip() if m else ''
-            if vermagic != manifest['vermagic']:
-                gagal(f'vermagic {nama}.ko di image {vermagic!r} != '
-                      f"manifest {manifest['vermagic']!r}")
-        for berkas, wajib in (
-                ('modules.dep', ('8189es.ko', '8189fs.ko')),
-                ('modules.alias', ('8189es', '8189fs'))):
-            lokal = kerja / berkas
-            if not ambil(partisi_file, f'{dasar}/{berkas}', lokal):
-                gagal(f'{berkas} tidak terbaca kembali dari image')
-            isi = lokal.read_text(errors='replace')
-            for kata in wajib:
-                if kata not in isi:
-                    gagal(f'{berkas} di image tidak menyebut {kata}')
+        if deteksi_fs(partisi_file) == 'ext':
+            postprocess_ext(partisi_file, uts, folder, manifest, kerja)
         with open(partisi_file, 'rb') as src, open(img, 'r+b') as dst:
             dst.seek(offset)
             shutil.copyfileobj(src, dst, 1 << 20)
@@ -312,20 +395,25 @@ def injeksi(image_gz, folder_modul):
         with open(img, 'rb') as src, gzip.open(tmp_gz, 'wb') as dst:
             shutil.copyfileobj(src, dst, 1 << 20)
         shutil.move(tmp_gz, image_gz)
-    print(f'Driver 8189es/fs tertanam di {image_gz} '
-          f'(lib/modules/{uts}/{SUBDIR}/), gerbang image lulus')
+    mode = 'in-tree' if intree else 'eksternal noconcurrent'
+    print(f'Driver 8189 {mode} terpostprocess di {image_gz} '
+          f'(autoload pengganggu dihapus, alias dinetralkan, '
+          f'depmod diregenerasi), gerbang image lulus')
 
 
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument('--modules', default='wifi-8189',
                     help='folder hasil scripts/build-8189.py')
+    ap.add_argument('--intree', action='store_true',
+                    help='kernel 6.18: pakai 8189fs in-tree, '
+                         'tanpa compile/tanam eksternal')
     ap.add_argument('images', nargs='+', help='image .img.gz hasil packaging')
     args = ap.parse_args(argv)
     if shutil.which('debugfs') is None:
         gagal('debugfs (paket e2fsprogs) tidak ditemukan di runner')
     for image in args.images:
-        injeksi(image, args.modules)
+        injeksi(image, args.modules, intree=args.intree)
     return 0
 
 

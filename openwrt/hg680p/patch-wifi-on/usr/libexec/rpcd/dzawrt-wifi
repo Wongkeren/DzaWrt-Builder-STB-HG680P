@@ -1,0 +1,47 @@
+#!/bin/sh
+# Status AP hostapd langsung DzaWrt untuk LuCI. Hanya membaca
+# iw/hostapd_cli; TIDAK menyentuh UCI wireless/netifd (jalur
+# netifd mengunci driver 8189fs, terbukti hang di HG680P).
+IW="${DZAWRT_IW_BIN:-iw}"
+HOSTAPD_CLI="${DZAWRT_HOSTAPD_CLI:-hostapd_cli}"
+CTRL="${DZAWRT_HOSTAPD_CTRL:-/var/run/hostapd-dzawrt}"
+
+json_escape() {
+    printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'
+}
+
+status() {
+    info="$("$IW" dev wlan0 info 2>/dev/null)"
+    ssid="$(printf '%s\n' "$info" | sed -n 's/^[[:space:]]*ssid //p' | head -1)"
+    channel="$(printf '%s\n' "$info" | sed -n 's/^[[:space:]]*channel \([0-9]*\).*/\1/p' | head -1)"
+    type="$(printf '%s\n' "$info" | sed -n 's/^[[:space:]]*type //p' | head -1)"
+    txpower="$(printf '%s\n' "$info" | sed -n 's/^[[:space:]]*txpower //p' | head -1)"
+    clients=0
+    stations=""
+    if [ -S "$CTRL/wlan0" ] || [ -e "$CTRL/wlan0" ]; then
+        stations="$("$HOSTAPD_CLI" -p "$CTRL" -i wlan0 all_sta 2>/dev/null | grep -E '^([0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}$')"
+        [ -n "$stations" ] && clients="$(printf '%s\n' "$stations" | wc -l | tr -d ' ')"
+    fi
+    active=false
+    [ "$type" = "AP" ] && [ -n "$ssid" ] && active=true
+    printf '{"active":%s,"ssid":"%s","channel":"%s","type":"%s","txpower":"%s","clients":%s,"stations":[' \
+        "$active" "$(json_escape "$ssid")" "$(json_escape "$channel")" \
+        "$(json_escape "$type")" "$(json_escape "$txpower")" "$clients"
+    first=1
+    for mac in $stations; do
+        [ "$first" = 1 ] || printf ','
+        first=0
+        printf '"%s"' "$(json_escape "$mac")"
+    done
+    printf ']}\n'
+}
+
+case "$1" in
+    list) echo '{"status":{}}' ;;
+    call)
+        case "$2" in
+            status) status ;;
+            *) echo '{"error":"unknown method"}'; exit 1 ;;
+        esac
+        ;;
+esac
