@@ -184,7 +184,8 @@ start() {
       touch /etc/dzawrt-firstboot/apps.installed
       # Bersihkan sisa installer di /root (catatan lapangan:
       # jangan sampai ketinggalan). Gagal = folder tetap untuk retry.
-      rm -rf /root/dzawrt-apps /root/dzawrt.sh
+      # dzawrt.sh dipertahankan: penyelamat lewat SSH bila LuCI error.
+      rm -rf /root/dzawrt-apps
     else
       mkdir -p /root/dzawrt-apps
       echo "$(date) GAGAL pasang aplikasi rc=$rc, penanda tidak ditulis, dicoba lagi boot berikutnya" >> /root/dzawrt-apps/install.log
@@ -213,7 +214,7 @@ start() {
     if [ "$rc" = 0 ]; then
       mkdir -p /etc/dzawrt-firstboot
       touch /etc/dzawrt-firstboot/wwand.installed
-      rm -rf /root/wwand-packages /root/dzawrt.sh
+      rm -rf /root/wwand-packages
       rm -f /root/wwand-install.log
     else
       echo "$(date) GAGAL pasang wwand rc=$rc, penanda tidak ditulis, dicoba lagi boot berikutnya" >> /root/wwand-install.log

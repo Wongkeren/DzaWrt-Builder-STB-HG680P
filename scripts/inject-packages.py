@@ -157,7 +157,8 @@ start() {
       mkdir -p /etc/dzawrt-firstboot
       touch /etc/dzawrt-firstboot/packages.installed
       # Bersihkan sisa installer di /root sesudah sukses.
-      rm -rf /root/dzawrt-packages /root/dzawrt.sh
+      # dzawrt.sh dipertahankan: penyelamat lewat SSH bila LuCI error.
+      rm -rf /root/dzawrt-packages
     else
       mkdir -p /root/dzawrt-packages
       echo "$(date) GAGAL pasang package rc=$rc, penanda tidak ditulis, dicoba lagi boot berikutnya" >> /root/dzawrt-packages/install.log
