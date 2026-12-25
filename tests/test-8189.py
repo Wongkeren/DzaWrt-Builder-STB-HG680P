@@ -74,10 +74,31 @@ def folder_modul(td):
     folder.mkdir()
     manifest = {'utsrelease': UTS, 'vermagic': VERMAGIC, 'modul': {}}
     for nama, alias in (('8189fs', 'sdio:c*v024CdF179*'),):
-        data = (b'\x7fELF tiruan\x00name=' + nama.encode() +
-                b'\x00alias=' + alias.encode() +
-                b'\x00vermagic=' + VERMAGIC.encode() + b'\x00')
-        (folder / f'{nama}.ko').write_bytes(data)
+        # ELF asli dengan section .modinfo: depmod sungguhan harus
+        # mengindeks alias-nya. ELF tiruan tidak terindeks depmod,
+        # sehingga gerbang alias.bin lulus palsu di sandbox dan
+        # baru gagal di runner (workflow run #38: alias dinetralkan
+        # sebagian menyisakan 024CdF179 di modules.alias.bin).
+        cc = shutil.which('cc') or shutil.which('gcc')
+        if cc:
+            sumber = td / f'{nama}-modinfo.c'
+            sumber.write_text(
+                '__attribute__((section(".modinfo"), used))\n'
+                'static const char modinfo[] =\n'
+                f'  "name={nama}\\0"\n'
+                f'  "alias={alias}\\0"\n'
+                f'  "vermagic={VERMAGIC}\\0"\n'
+                '  "depends=cfg80211,rfkill\\0";\n'
+                'int dummy;\n')
+            proc = subprocess.run(
+                [cc, '-c', str(sumber), '-o', str(folder / f'{nama}.ko')],
+                capture_output=True, text=True)
+            assert proc.returncode == 0, proc.stderr
+        else:
+            data = (b'\x7fELF tiruan\x00name=' + nama.encode() +
+                    b'\x00alias=' + alias.encode() +
+                    b'\x00vermagic=' + VERMAGIC.encode() + b'\x00')
+            (folder / f'{nama}.ko').write_bytes(data)
         manifest['modul'][nama] = {'alias': alias}
     (folder / 'manifest.json').write_text(json.dumps(manifest))
     return folder
@@ -165,14 +186,17 @@ def main():
             isi = kembali.read_text()
             assert '8189es.ko' not in isi, isi
             assert isi.count('8189fs.ko') == 1, isi
-            # Alias SDIO dinetralkan: modules.alias bersih 8189,
-            # indeks .bin hasil depmod ada.
+            # Alias SDIO dinetralkan seluruhnya: tidak ada sdio/F179
+            # di modules.alias maupun modules.alias.bin hasil depmod
+            # (regresi run #38), indeks .bin hasil depmod ada.
             kembali = td / 'modules.alias'
             subprocess.run(
                 ['debugfs', '-R',
                  f'dump /lib/modules/{UTS}/modules.alias {kembali}',
                  str(partisi)], capture_output=True, text=True)
-            assert '8189' not in kembali.read_text()
+            isi_alias = kembali.read_text()
+            assert 'sdio:' not in isi_alias, isi_alias
+            assert 'F179' not in isi_alias, isi_alias
             for binf in ('modules.dep.bin', 'modules.alias.bin'):
                 kembali = td / binf
                 subprocess.run(
@@ -180,6 +204,8 @@ def main():
                      f'dump /lib/modules/{UTS}/{binf} {kembali}',
                      str(partisi)], capture_output=True, text=True)
                 assert kembali.exists() and kembali.stat().st_size > 0
+                assert b'F179' not in kembali.read_bytes(), binf
+                assert b'f179' not in kembali.read_bytes(), binf
         print('PASS tanam-image-idempoten')
     else:
         print('LEWAT tanam-image: debugfs/mkfs.ext4 tidak ada')
@@ -187,6 +213,14 @@ def main():
     # Deteksi filesystem partisi: packaging ophub terkini rootfs
     # btrfs (bukan ext4), debugfs tidak bisa membacanya.
     inject = load('inject_8189', ROOT / 'scripts/inject-8189-image.py')
+    # Regresi run #38: netralisasi alias harus menghapus ID
+    # perangkatnya juga, panjang byte tetap.
+    contoh = b'x\x00alias=sdio:c*v024CdF179*\x00depends=cfg80211\x00'
+    netral = inject.lumpuhkan_alias(contoh)
+    assert len(netral) == len(contoh)
+    assert b'sdio' not in netral and b'F179' not in netral
+    assert netral.endswith(b'\x00depends=cfg80211\x00')
+    print('PASS netralisasi-alias-penuh')
     with tempfile.TemporaryDirectory() as td:
         td = pathlib.Path(td)
         palsu = td / 'btrfs.img'
