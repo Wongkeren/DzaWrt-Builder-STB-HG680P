@@ -424,7 +424,22 @@ clean_wlan0_addr() {
     done
     timeout 3 "$IP" addr flush dev wlan0 >> "$LOG" 2>&1 || true
 }
+ensure_ap_bridge() {
+    # A network reload after hostapd starts drops wlan0 from
+    # br-lan (it is not in the network config), so AP clients
+    # associate but DHCP never reaches dnsmasq (hardware
+    # 2026-12-26: br-lan held only eth0, HP failed to connect
+    # until wlan0 was re-added by hand). Re-attach whenever
+    # AP sharing is (re)applied.
+    [ -e "$ROOT/sys/class/net/br-lan" ] || return 0
+    [ -e "$ROOT/sys/class/net/wlan0" ] || return 0
+    [ -e "$ROOT/sys/class/net/br-lan/brif/wlan0" ] && return 0
+    timeout 5 ip link set wlan0 master br-lan 2>/dev/null || true
+    log "wlan0 dipasang kembali ke br-lan"
+}
+
 setup_ap_internet() {
+    ensure_ap_bridge
     dev="$(default_dev)"
     case "$dev" in
         ''|wlan0|br-lan)
