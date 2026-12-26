@@ -34,12 +34,19 @@ load() {
     # suspend) yang tersangka hang saat radio di-up. Parameter
     # ini ada di 8189fs eksternal 6.6/6.12 dan in-tree 6.18.
     if [ "$1" = "8189fs" ]; then
+        # HT40 opt-in (LuCI Lebar channel): hostapd config alone
+        # is not enough, vendor driver parameters rtw_bw_mode /
+        # rtw_tx_bw_mode=0 pin it to 20 MHz (hardware 2026-12-26:
+        # HT40 config applied, speedtest still 20 Mbps). Read the
+        # saved choice before modprobe; HT20 keeps proven params.
+        bw=0
+        grep -q "ap_htmode='ht40'" "$ROOT/etc/dzawrt/wifi.conf" 2>/dev/null && bw=1
         set -- "$1" rtw_power_mgnt=0 rtw_ips_mode=0 rtw_lps_level=0 \
             rtw_smart_ps=0 rtw_low_power=0 rtw_hwpdn_mode=0 rtw_enusbss=0 \
-            rtw_bw_mode=0 rtw_tx_bw_mode=0 rtw_wireless_mode=11 \
+            rtw_bw_mode=$bw rtw_tx_bw_mode=$bw rtw_wireless_mode=11 \
             rtw_ampdu_enable=0 rtw_tx_ampdu_amsdu=0 \
             rtw_dynamic_agg_enable=0 rtw_mc2u_disable=1 rtw_country_code=ID
-        log "parameter AP HT20 perbaikan9-k5: $*"
+        log "parameter AP bw=$bw: $*"
     fi
     # Penjaga hang-modprobe perbaikan8: K1 hang dua boot karena
     # tidak ada penanda sebelum modprobe. Pasang dicoba + sync

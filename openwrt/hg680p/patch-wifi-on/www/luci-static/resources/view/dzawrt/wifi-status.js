@@ -346,7 +346,7 @@ return view.extend({
 				_('HT20 (stabil, bawaan)')),
 			E('option', { 'value': 'ht40',
 				'selected': cfg.ap_htmode === 'ht40' ? '' : null },
-				_('HT40 (lebih kencang, uji)'))
+				_('HT40 (lebih kencang, uji, perlu reboot)'))
 		]);
 		const apTxpower = E('select', { 'class': 'cbi-input-select' },
 			[ [ '0', _('Otomatis (bawaan)') ], [ '5', '5 dBm' ], [ '10', '10 dBm' ],
