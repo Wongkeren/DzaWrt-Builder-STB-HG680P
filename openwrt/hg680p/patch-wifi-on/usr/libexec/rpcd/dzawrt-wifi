@@ -30,10 +30,10 @@ json_escape() {
 }
 
 # Config defaults = proven K6 AP; file overrides.
-enabled=1; mode=ap; ap_ssid=DzaWrt; ap_channel=6; ap_htmode=ht20; ap_encryption=none; ap_key=
+enabled=1; mode=ap; ap_ssid=DzaWrt; ap_channel=6; ap_htmode=ht20; ap_txpower=0; ap_max_sta=8; ap_isolate=0; ap_hidden=0; ap_country=ID; sched_enabled=0; sched_off=23:00; sched_on=05:00; ap_encryption=none; ap_key=
 sta_ssid=; sta_encryption=none; sta_key=; sta_channel=; sta_interface=wwan
 load_conf() {
-    enabled=1; mode=ap; ap_ssid=DzaWrt; ap_channel=6; ap_htmode=ht20; ap_encryption=none; ap_key=
+    enabled=1; mode=ap; ap_ssid=DzaWrt; ap_channel=6; ap_htmode=ht20; ap_txpower=0; ap_max_sta=8; ap_isolate=0; ap_hidden=0; ap_country=ID; sched_enabled=0; sched_off=23:00; sched_on=05:00; ap_encryption=none; ap_key=
     sta_ssid=; sta_encryption=none; sta_key=; sta_channel=; sta_interface=wwan
     [ -f "$CONF" ] && . "$CONF"
     case "$enabled" in 0) ;; *) enabled=1 ;; esac
@@ -49,6 +49,14 @@ save_conf() {
         echo "ap_ssid='$(esc "$ap_ssid")'"
         echo "ap_channel='$(esc "$ap_channel")'"
         echo "ap_htmode='$(esc "$ap_htmode")'"
+        echo "ap_txpower='$(esc "$ap_txpower")'"
+        echo "ap_max_sta='$(esc "$ap_max_sta")'"
+        echo "ap_isolate='$(esc "$ap_isolate")'"
+        echo "ap_hidden='$(esc "$ap_hidden")'"
+        echo "ap_country='$(esc "$ap_country")'"
+        echo "sched_enabled='$(esc "$sched_enabled")'"
+        echo "sched_off='$(esc "$sched_off")'"
+        echo "sched_on='$(esc "$sched_on")'"
         echo "ap_encryption='$(esc "$ap_encryption")'"
         echo "ap_key='$(esc "$ap_key")'"
         echo "sta_ssid='$(esc "$sta_ssid")'"
@@ -265,10 +273,10 @@ status() {
     printf '],'
     printf '"lan":{"ip":"%s","conflict":%s},' \
         "$(json_escape "$lan_ip")" "$lan_conflict"
-    printf '"config":{"enabled":%s,"mode":"%s","ap_ssid":"%s","ap_channel":"%s","ap_htmode":"%s","ap_encryption":"%s","ap_has_key":%s,"sta_ssid":"%s","sta_encryption":"%s","sta_has_key":%s,"sta_channel":"%s","sta_interface":"%s"}}\n' \
+    printf '"config":{"enabled":%s,"mode":"%s","ap_ssid":"%s","ap_channel":"%s","ap_htmode":"%s","ap_txpower":"%s","ap_max_sta":"%s","ap_isolate":"%s","ap_hidden":"%s","ap_country":"%s","sched_enabled":"%s","sched_off":"%s","sched_on":"%s","ap_encryption":"%s","ap_has_key":%s,"sta_ssid":"%s","sta_encryption":"%s","sta_has_key":%s,"sta_channel":"%s","sta_interface":"%s"}}\n' \
         "$([ "$enabled" = 1 ] && echo true || echo false)" \
         "$(json_escape "$config_mode")" "$(json_escape "$ap_ssid")" \
-        "$(json_escape "$ap_channel")" "$(json_escape "$ap_htmode")" "$(json_escape "$ap_encryption")" \
+        "$(json_escape "$ap_channel")" "$(json_escape "$ap_htmode")" "$(json_escape "$ap_txpower")" "$(json_escape "$ap_max_sta")" "$(json_escape "$ap_isolate")" "$(json_escape "$ap_hidden")" "$(json_escape "$ap_country")" "$(json_escape "$sched_enabled")" "$(json_escape "$sched_off")" "$(json_escape "$sched_on")" "$(json_escape "$ap_encryption")" \
         "$([ -n "$ap_key" ] && echo true || echo false)" \
         "$(json_escape "$sta_ssid")" "$(json_escape "$sta_encryption")" \
         "$([ -n "$sta_key" ] && echo true || echo false)" \
@@ -418,6 +426,19 @@ check_interface_free() {
 }
 err() { printf '{"error":"%s"}\n' "$(json_escape "$1")"; exit 1; }
 
+apply_schedule() {
+    cron="$ROOT/etc/crontabs/root"
+    mkdir -p "$ROOT/etc/crontabs" 2>/dev/null || true
+    [ -f "$cron" ] || : > "$cron" 2>/dev/null || true
+    grep -v "dzawrt-wifi-sched" "$cron" > "$cron.tmp" 2>/dev/null || true
+    mv "$cron.tmp" "$cron" 2>/dev/null || true
+    if [ "$sched_enabled" = 1 ]; then
+        echo "${sched_off#*:} ${sched_off%%:*} * * * /usr/lib/dzawrt/dzawrt-wifi.sh disable # dzawrt-wifi-sched" >> "$cron"
+        echo "${sched_on#*:} ${sched_on%%:*} * * * /usr/lib/dzawrt/dzawrt-wifi.sh enable # dzawrt-wifi-sched" >> "$cron"
+    fi
+    [ -x "$ROOT/etc/init.d/cron" ] && "$ROOT/etc/init.d/cron" restart >/dev/null 2>&1 || true
+}
+
 set_ap() {
     read_args; load_conf
     new_ssid="$(get_str ssid)"
@@ -426,6 +447,17 @@ set_ap() {
     new_key="$(get_str key)"
     new_htmode="$(get_str htmode)"
     case "$new_htmode" in ht20|ht40) ;; *) new_htmode=ht20 ;; esac
+    new_txpower="$(get_str txpower)"; case "$new_txpower" in ''|*[!0-9]*) new_txpower=0 ;; esac
+    [ "$new_txpower" -le 20 ] || new_txpower=20
+    new_max_sta="$(get_str max_sta)"; case "$new_max_sta" in ''|*[!0-9]*) new_max_sta=8 ;; esac
+    [ "$new_max_sta" -ge 1 ] && [ "$new_max_sta" -le 32 ] || new_max_sta=8
+    new_isolate="$(get_str isolate)"; case "$new_isolate" in 1|true) new_isolate=1 ;; *) new_isolate=0 ;; esac
+    new_hidden="$(get_str hidden)"; case "$new_hidden" in 1|true) new_hidden=1 ;; *) new_hidden=0 ;; esac
+    new_country="$(get_str country | tr 'a-z' 'A-Z')"
+    case "$new_country" in [A-Z][A-Z]) ;; *) new_country=ID ;; esac
+    new_sched="$(get_str sched_enabled)"; case "$new_sched" in 1|true) new_sched=1 ;; *) new_sched=0 ;; esac
+    new_sched_off="$(get_str sched_off)"; case "$new_sched_off" in [0-2][0-9]:[0-5][0-9]) ;; *) new_sched_off=23:00 ;; esac
+    new_sched_on="$(get_str sched_on)"; case "$new_sched_on" in [0-2][0-9]:[0-5][0-9]) ;; *) new_sched_on=05:00 ;; esac
     valid_ssid "$new_ssid" || err "SSID tidak valid (1-32 karakter)"
     case "$new_channel" in ''|*[!0-9]*) err "Channel tidak valid" ;; esac
     [ "$new_channel" -ge 1 ] && [ "$new_channel" -le 13 ] || err "Channel harus 1-13"
@@ -434,11 +466,14 @@ set_ap() {
     [ "$new_enc" != "none" ] && [ -z "$new_key" ] && new_key="$ap_key"
     valid_key "$new_enc" "$new_key" || err "Password tidak valid (WPA/WPA2/WPA3 8-63 karakter, WEP 5/13 karakter atau 10/26 hex)"
     ap_ssid="$new_ssid"; ap_channel="$new_channel"; ap_htmode="$new_htmode"
+    ap_txpower="$new_txpower"; ap_max_sta="$new_max_sta"
+    ap_isolate="$new_isolate"; ap_hidden="$new_hidden"; ap_country="$new_country"
+    sched_enabled="$new_sched"; sched_off="$new_sched_off"; sched_on="$new_sched_on"
     ap_encryption="$new_enc"; ap_key="$new_key"
     [ "$new_enc" = "none" ] && ap_key=""
     enabled=1; mode=ap
-    save_conf; apply_bg
-    echo '{"ok":true,"mode":"ap"}'
+    save_conf; apply_schedule; apply_bg
+    echo '{"ok":true,"mode":"ap"}' 
 }
 
 set_sta() {

@@ -49,10 +49,10 @@ log() {
 }
 
 # Defaults = proven K6 AP. Config file overrides.
-enabled=1; mode=ap; ap_ssid=DzaWrt; ap_channel=6; ap_htmode=ht20; ap_encryption=none; ap_key=
+enabled=1; mode=ap; ap_ssid=DzaWrt; ap_channel=6; ap_htmode=ht20; ap_txpower=0; ap_max_sta=8; ap_isolate=0; ap_hidden=0; ap_country=ID; sched_enabled=0; sched_off=23:00; sched_on=05:00; ap_encryption=none; ap_key=
 sta_ssid=; sta_encryption=none; sta_key=; sta_channel=; sta_interface=wwan
 load_conf() {
-    enabled=1; mode=ap; ap_ssid=DzaWrt; ap_channel=6; ap_htmode=ht20; ap_encryption=none; ap_key=
+    enabled=1; mode=ap; ap_ssid=DzaWrt; ap_channel=6; ap_htmode=ht20; ap_txpower=0; ap_max_sta=8; ap_isolate=0; ap_hidden=0; ap_country=ID; sched_enabled=0; sched_off=23:00; sched_on=05:00; ap_encryption=none; ap_key=
     sta_ssid=; sta_encryption=none; sta_key=; sta_channel=; sta_interface=wwan
     [ -f "$CONF" ] && . "$CONF"
     case "$ap_channel" in ''|*[!0-9]*) ap_channel=6 ;; esac
@@ -76,6 +76,14 @@ save_conf() {
         echo "ap_ssid='$(esc "$ap_ssid")'"
         echo "ap_channel='$(esc "$ap_channel")'"
         echo "ap_htmode='$(esc "$ap_htmode")'"
+        echo "ap_txpower='$(esc "$ap_txpower")'"
+        echo "ap_max_sta='$(esc "$ap_max_sta")'"
+        echo "ap_isolate='$(esc "$ap_isolate")'"
+        echo "ap_hidden='$(esc "$ap_hidden")'"
+        echo "ap_country='$(esc "$ap_country")'"
+        echo "sched_enabled='$(esc "$sched_enabled")'"
+        echo "sched_off='$(esc "$sched_off")'"
+        echo "sched_on='$(esc "$sched_on")'"
         echo "ap_encryption='$(esc "$ap_encryption")'"
         echo "ap_key='$(esc "$ap_key")'"
         echo "sta_ssid='$(esc "$sta_ssid")'"
@@ -523,7 +531,7 @@ enable_wifi() {
 wait_wlan0() {
     n=0
     while [ ! -e "$ROOT/sys/class/net/wlan0" ] && [ "$n" -lt 15 ]; do
-        n=$((n + 1)); sleep 2
+        n=$((n + 1)); sleep 1
     done
     [ -e "$ROOT/sys/class/net/wlan0" ]
 }
@@ -538,7 +546,7 @@ gen_hostapd_conf() {
         echo "ssid=$ap_ssid"
         echo "hw_mode=g"
         echo "channel=$ap_channel"
-        echo "country_code=ID"
+        echo "country_code=$ap_country"
         echo "ieee80211d=1"
         echo "auth_algs=1"
         # HT20 keeps the proven stable parameters (802.11g,
@@ -557,11 +565,11 @@ gen_hostapd_conf() {
             sae-mixed) echo "ieee80211w=1" ;;
             *) echo "ieee80211w=0" ;;
         esac
-        echo "ignore_broadcast_ssid=0"
+        echo "ignore_broadcast_ssid=$ap_hidden"
         echo "beacon_int=100"
         echo "dtim_period=2"
-        echo "max_num_sta=8"
-        echo "ap_isolate=0"
+        echo "max_num_sta=$ap_max_sta"
+        echo "ap_isolate=$ap_isolate"
         case "$ap_encryption" in
             wep)
                 echo "wpa=0"
@@ -658,8 +666,8 @@ start_ap() {
     # Wait for br-lan (netifd lan) up to ~30s; without bridge the
     # SSID still shows, DHCP follows once the bridge exists.
     n=0
-    while [ ! -e "$ROOT/sys/class/net/br-lan" ] && [ "$n" -lt 15 ]; do
-        n=$((n + 1)); sleep 2
+    while [ ! -e "$ROOT/sys/class/net/br-lan" ] && [ "$n" -lt 30 ]; do
+        n=$((n + 1)); sleep 1
     done
     mkdir -p "$ROOT/tmp" 2>/dev/null || true
     if [ -e "$ROOT/sys/class/net/br-lan" ]; then
@@ -684,7 +692,15 @@ start_ap() {
     # Share whatever upstream exists to AP clients right away;
     # nft/DNS only, never touches the radio.
     setup_ap_internet
-    sleep "$PANTAU"
+    if [ "$ap_txpower" != 0 ]; then
+        timeout 5 "$IW" dev wlan0 set txpower fixed $((ap_txpower * 100)) 2>/dev/null || true
+    fi
+    # Stability monitor in background: SSID is already up, do
+    # not block boot/reboot for PANTAU seconds.
+    ( sleep "$PANTAU"; ap_monitor ) >/dev/null 2>&1 &
+    return 0
+}
+ap_monitor() {
     load_conf
     if [ "$enabled" = 0 ]; then
         log "WiFi disabled during AP monitor, not restoring"

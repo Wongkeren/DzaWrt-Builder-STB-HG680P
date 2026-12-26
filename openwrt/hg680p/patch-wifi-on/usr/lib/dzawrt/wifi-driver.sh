@@ -137,22 +137,22 @@ log "pemilih driver mulai (arg: ${1:-boot})"
 percobaan=0
 while ! pindai; do
     percobaan=$((percobaan + 1))
-    if [ "$percobaan" -ge 15 ]; then
+    if [ "$percobaan" -ge 30 ]; then
         log "WiFi internal tidak terdeteksi sesudah $percobaan percobaan, tidak ada driver dimuat"
         break
     fi
-    sleep 2
+    sleep 1
 done
 # Tunggu PHY muncul (maks ~10 detik) sebelum pengaktif AP.
 n=0
-while [ "$n" -lt 5 ]; do
+while [ "$n" -lt 10 ]; do
     ada_phy=0
     for d in "$ROOT"/sys/class/ieee80211/phy*; do
         [ -e "$d" ] && ada_phy=1 && break
     done
     [ "$ada_phy" = 1 ] && break
     n=$((n + 1))
-    sleep 2
+    sleep 1
 done
 if [ "$ada_phy" = 1 ]; then
     : > "$ROOT/etc/dzawrt-wifi-driver-stabil" 2>/dev/null || true

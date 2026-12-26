@@ -17,7 +17,7 @@ const callScan = rpc.declare({
 const callSetAp = rpc.declare({
 	object: 'dzawrt-wifi',
 	method: 'set_ap',
-	params: [ 'ssid', 'channel', 'encryption', 'key', 'htmode' ],
+	params: [ 'ssid', 'channel', 'encryption', 'key', 'htmode', 'txpower', 'max_sta', 'isolate', 'hidden', 'country', 'sched_enabled', 'sched_off', 'sched_on' ],
 	expect: { }
 });
 const callSetSta = rpc.declare({
@@ -348,6 +348,25 @@ return view.extend({
 				'selected': cfg.ap_htmode === 'ht40' ? '' : null },
 				_('HT40 (lebih kencang, uji)'))
 		]);
+		const apTxpower = E('select', { 'class': 'cbi-input-select' },
+			[ [ '0', _('Otomatis (bawaan)') ], [ '5', '5 dBm' ], [ '10', '10 dBm' ],
+			  [ '15', '15 dBm' ], [ '20', '20 dBm (maks)' ] ].map((o) =>
+				E('option', { 'value': o[0],
+					'selected': String(cfg.ap_txpower || '0') === o[0] ? '' : null }, o[1])));
+		const apMaxSta = E('input', { 'type': 'number', 'class': 'cbi-input-text',
+			'min': '1', 'max': '32', 'value': cfg.ap_max_sta || '8' });
+		const apIsolate = E('input', { 'type': 'checkbox',
+			'checked': cfg.ap_isolate === '1' ? '' : null });
+		const apHidden = E('input', { 'type': 'checkbox',
+			'checked': cfg.ap_hidden === '1' ? '' : null });
+		const apCountry = E('input', { 'type': 'text', 'class': 'cbi-input-text',
+			'maxlength': '2', 'value': cfg.ap_country || 'ID' });
+		const schedEnabled = E('input', { 'type': 'checkbox',
+			'checked': cfg.sched_enabled === '1' ? '' : null });
+		const schedOff = E('input', { 'type': 'time', 'class': 'cbi-input-text',
+			'value': cfg.sched_off || '23:00' });
+		const schedOn = E('input', { 'type': 'time', 'class': 'cbi-input-text',
+			'value': cfg.sched_on || '05:00' });
 		const apEnc = encSelect(cfg.ap_encryption);
 		const apKey = E('input', { 'type': 'password', 'class': 'cbi-input-password',
 			'placeholder': cfg.ap_has_key ? _('(password tersimpan, kosongkan bila tidak diganti)') : '' });
@@ -358,7 +377,11 @@ return view.extend({
 			applyAp.disabled = true;
 			startLoading('ap', _('Mengaktifkan AP... menunggu SSID ') + apSsid.value + _(' muncul'));
 			callSetAp(apSsid.value, parseInt(apChannel.value, 10),
-				apEnc.value, apKey.value, apHtmode.value).then((r) => {
+				apEnc.value, apKey.value, apHtmode.value,
+				parseInt(apTxpower.value, 10), parseInt(apMaxSta.value, 10) || 8,
+				apIsolate.checked, apHidden.checked,
+				(apCountry.value || 'ID').toUpperCase(),
+				schedEnabled.checked, schedOff.value, schedOn.value).then((r) => {
 				if (r && r.error)
 					stopLoading(r.error, true);
 			}).catch((e) => ui.addNotification(null, E('p', String(e)), 'error'))
@@ -443,6 +466,21 @@ return view.extend({
 			scanBtn.textContent = _('Memindai...');
 			callScan().then((r) => {
 				const nets = (r && r.networks) || [];
+				const counts = { 1: 0, 6: 0, 11: 0 };
+				nets.forEach((n) => {
+					const ch = parseInt(n.channel, 10);
+					[ 1, 6, 11 ].forEach((c) => {
+						if (Math.abs(ch - c) < 5) counts[c]++;
+					});
+				});
+				const best = [ 1, 6, 11 ].sort((a, b) => counts[a] - counts[b])[0];
+				Array.from(apChannel.options).forEach((o) => {
+					o.textContent = o.value +
+						(parseInt(o.value, 10) === best ? ' ' + _('(paling sepi)') : '');
+				});
+				ui.addNotification(null, E('p',
+					_('Rekomendasi channel AP: ') + best +
+					_(' (paling sepi dari hasil pindai).')), 'info');
 				scanBody.replaceChildren.apply(scanBody,
 					nets.length ? nets.map((n) => {
 						const pick = E('button', { 'class': 'btn dz-btn' },
@@ -507,6 +545,14 @@ return view.extend({
 				field(_('Lebar channel'), apHtmode),
 				field(_('Enkripsi'), apEnc),
 				field(_('Password'), passwordField(apKey)),
+				field(_('Tx Power'), apTxpower),
+				field(_('Max client'), apMaxSta),
+				field(_('AP Isolate (client tidak saling lihat)'), apIsolate),
+				field(_('Sembunyi SSID'), apHidden),
+				field(_('Negara (kode 2 huruf)'), apCountry),
+				field(_('Jadwal WiFi aktif'), schedEnabled),
+				field(_('WiFi mati jam'), schedOff),
+				field(_('WiFi nyala jam'), schedOn),
 				E('div', { 'class': 'cbi-page-actions' }, applyAp)
 			]),
 			card(_('Mode client (sambung ke WiFi lain)'), [
