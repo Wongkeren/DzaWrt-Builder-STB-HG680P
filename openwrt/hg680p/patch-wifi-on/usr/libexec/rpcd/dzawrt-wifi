@@ -30,10 +30,10 @@ json_escape() {
 }
 
 # Config defaults = proven K6 AP; file overrides.
-enabled=1; mode=ap; ap_ssid=DzaWrt; ap_channel=6; ap_encryption=none; ap_key=
+enabled=1; mode=ap; ap_ssid=DzaWrt; ap_channel=6; ap_htmode=ht20; ap_encryption=none; ap_key=
 sta_ssid=; sta_encryption=none; sta_key=; sta_channel=; sta_interface=wwan
 load_conf() {
-    enabled=1; mode=ap; ap_ssid=DzaWrt; ap_channel=6; ap_encryption=none; ap_key=
+    enabled=1; mode=ap; ap_ssid=DzaWrt; ap_channel=6; ap_htmode=ht20; ap_encryption=none; ap_key=
     sta_ssid=; sta_encryption=none; sta_key=; sta_channel=; sta_interface=wwan
     [ -f "$CONF" ] && . "$CONF"
     case "$enabled" in 0) ;; *) enabled=1 ;; esac
@@ -48,6 +48,7 @@ save_conf() {
         echo "mode='$(esc "$mode")'"
         echo "ap_ssid='$(esc "$ap_ssid")'"
         echo "ap_channel='$(esc "$ap_channel")'"
+        echo "ap_htmode='$(esc "$ap_htmode")'"
         echo "ap_encryption='$(esc "$ap_encryption")'"
         echo "ap_key='$(esc "$ap_key")'"
         echo "sta_ssid='$(esc "$sta_ssid")'"
@@ -264,10 +265,10 @@ status() {
     printf '],'
     printf '"lan":{"ip":"%s","conflict":%s},' \
         "$(json_escape "$lan_ip")" "$lan_conflict"
-    printf '"config":{"enabled":%s,"mode":"%s","ap_ssid":"%s","ap_channel":"%s","ap_encryption":"%s","ap_has_key":%s,"sta_ssid":"%s","sta_encryption":"%s","sta_has_key":%s,"sta_channel":"%s","sta_interface":"%s"}}\n' \
+    printf '"config":{"enabled":%s,"mode":"%s","ap_ssid":"%s","ap_channel":"%s","ap_htmode":"%s","ap_encryption":"%s","ap_has_key":%s,"sta_ssid":"%s","sta_encryption":"%s","sta_has_key":%s,"sta_channel":"%s","sta_interface":"%s"}}\n' \
         "$([ "$enabled" = 1 ] && echo true || echo false)" \
         "$(json_escape "$config_mode")" "$(json_escape "$ap_ssid")" \
-        "$(json_escape "$ap_channel")" "$(json_escape "$ap_encryption")" \
+        "$(json_escape "$ap_channel")" "$(json_escape "$ap_htmode")" "$(json_escape "$ap_encryption")" \
         "$([ -n "$ap_key" ] && echo true || echo false)" \
         "$(json_escape "$sta_ssid")" "$(json_escape "$sta_encryption")" \
         "$([ -n "$sta_key" ] && echo true || echo false)" \
@@ -423,6 +424,8 @@ set_ap() {
     new_channel="$(get_str channel)"
     new_enc="$(get_str encryption)"
     new_key="$(get_str key)"
+    new_htmode="$(get_str htmode)"
+    case "$new_htmode" in ht20|ht40) ;; *) new_htmode=ht20 ;; esac
     valid_ssid "$new_ssid" || err "SSID tidak valid (1-32 karakter)"
     case "$new_channel" in ''|*[!0-9]*) err "Channel tidak valid" ;; esac
     [ "$new_channel" -ge 1 ] && [ "$new_channel" -le 13 ] || err "Channel harus 1-13"
@@ -430,7 +433,7 @@ set_ap() {
     # Empty key keeps the stored key.
     [ "$new_enc" != "none" ] && [ -z "$new_key" ] && new_key="$ap_key"
     valid_key "$new_enc" "$new_key" || err "Password tidak valid (WPA/WPA2/WPA3 8-63 karakter, WEP 5/13 karakter atau 10/26 hex)"
-    ap_ssid="$new_ssid"; ap_channel="$new_channel"
+    ap_ssid="$new_ssid"; ap_channel="$new_channel"; ap_htmode="$new_htmode"
     ap_encryption="$new_enc"; ap_key="$new_key"
     [ "$new_enc" = "none" ] && ap_key=""
     enabled=1; mode=ap
@@ -534,7 +537,7 @@ client_action() {
 
 case "$1" in
     list)
-        echo '{"status":{},"scan":{},"set_ap":{"ssid":"str","channel":"int","encryption":"str","key":"str"},"set_sta":{"ssid":"str","encryption":"str","key":"str","interface":"str","channel":"int"},"set_mode":{"mode":"str"},"set_enabled":{"enabled":"bool"},"client_action":{"mac":"str","action":"str"}}'
+        echo '{"status":{},"scan":{},"set_ap":{"ssid":"str","channel":"int","encryption":"str","key":"str","htmode":"str"},"set_sta":{"ssid":"str","encryption":"str","key":"str","interface":"str","channel":"int"},"set_mode":{"mode":"str"},"set_enabled":{"enabled":"bool"},"client_action":{"mac":"str","action":"str"}}'
         ;;
     call)
         case "$2" in

@@ -49,10 +49,10 @@ log() {
 }
 
 # Defaults = proven K6 AP. Config file overrides.
-enabled=1; mode=ap; ap_ssid=DzaWrt; ap_channel=6; ap_encryption=none; ap_key=
+enabled=1; mode=ap; ap_ssid=DzaWrt; ap_channel=6; ap_htmode=ht20; ap_encryption=none; ap_key=
 sta_ssid=; sta_encryption=none; sta_key=; sta_channel=; sta_interface=wwan
 load_conf() {
-    enabled=1; mode=ap; ap_ssid=DzaWrt; ap_channel=6; ap_encryption=none; ap_key=
+    enabled=1; mode=ap; ap_ssid=DzaWrt; ap_channel=6; ap_htmode=ht20; ap_encryption=none; ap_key=
     sta_ssid=; sta_encryption=none; sta_key=; sta_channel=; sta_interface=wwan
     [ -f "$CONF" ] && . "$CONF"
     case "$ap_channel" in ''|*[!0-9]*) ap_channel=6 ;; esac
@@ -75,6 +75,7 @@ save_conf() {
         echo "mode='$(esc "$mode")'"
         echo "ap_ssid='$(esc "$ap_ssid")'"
         echo "ap_channel='$(esc "$ap_channel")'"
+        echo "ap_htmode='$(esc "$ap_htmode")'"
         echo "ap_encryption='$(esc "$ap_encryption")'"
         echo "ap_key='$(esc "$ap_key")'"
         echo "sta_ssid='$(esc "$sta_ssid")'"
@@ -540,8 +541,17 @@ gen_hostapd_conf() {
         echo "country_code=ID"
         echo "ieee80211d=1"
         echo "auth_algs=1"
-        echo "wmm_enabled=0"
-        echo "ieee80211n=0"
+        # HT20 keeps the proven stable parameters (802.11g,
+        # ~21 Mbps measured). HT40 is opt-in from LuCI for
+        # speed; anti hang-loop + known-good restore guard it.
+        if [ "$ap_htmode" = ht40 ]; then
+            echo "wmm_enabled=1"
+            echo "ieee80211n=1"
+            echo "ht_capab=[HT40+][SHORT-GI-40]"
+        else
+            echo "wmm_enabled=0"
+            echo "ieee80211n=0"
+        fi
         case "$ap_encryption" in
             sae) echo "ieee80211w=2" ;;
             sae-mixed) echo "ieee80211w=1" ;;

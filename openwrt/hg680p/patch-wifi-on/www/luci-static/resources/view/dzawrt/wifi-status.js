@@ -17,7 +17,7 @@ const callScan = rpc.declare({
 const callSetAp = rpc.declare({
 	object: 'dzawrt-wifi',
 	method: 'set_ap',
-	params: [ 'ssid', 'channel', 'encryption', 'key' ],
+	params: [ 'ssid', 'channel', 'encryption', 'key', 'htmode' ],
 	expect: { }
 });
 const callSetSta = rpc.declare({
@@ -340,6 +340,14 @@ return view.extend({
 			Array.from({ length: 13 }, (_, i) => String(i + 1)).map((ch) =>
 				E('option', { 'value': ch,
 					'selected': String(cfg.ap_channel || '6') === ch ? '' : null }, ch)));
+		const apHtmode = E('select', { 'class': 'cbi-input-select' }, [
+			E('option', { 'value': 'ht20',
+				'selected': cfg.ap_htmode !== 'ht40' ? '' : null },
+				_('HT20 (stabil, bawaan)')),
+			E('option', { 'value': 'ht40',
+				'selected': cfg.ap_htmode === 'ht40' ? '' : null },
+				_('HT40 (lebih kencang, uji)'))
+		]);
 		const apEnc = encSelect(cfg.ap_encryption);
 		const apKey = E('input', { 'type': 'password', 'class': 'cbi-input-password',
 			'placeholder': cfg.ap_has_key ? _('(password tersimpan, kosongkan bila tidak diganti)') : '' });
@@ -350,7 +358,7 @@ return view.extend({
 			applyAp.disabled = true;
 			startLoading('ap', _('Mengaktifkan AP... menunggu SSID ') + apSsid.value + _(' muncul'));
 			callSetAp(apSsid.value, parseInt(apChannel.value, 10),
-				apEnc.value, apKey.value).then((r) => {
+				apEnc.value, apKey.value, apHtmode.value).then((r) => {
 				if (r && r.error)
 					stopLoading(r.error, true);
 			}).catch((e) => ui.addNotification(null, E('p', String(e)), 'error'))
@@ -496,6 +504,7 @@ return view.extend({
 			card(_('Pengaturan AP'), [
 				field(_('SSID'), apSsid),
 				field(_('Channel'), apChannel),
+				field(_('Lebar channel'), apHtmode),
 				field(_('Enkripsi'), apEnc),
 				field(_('Password'), passwordField(apKey)),
 				E('div', { 'class': 'cbi-page-actions' }, applyAp)
