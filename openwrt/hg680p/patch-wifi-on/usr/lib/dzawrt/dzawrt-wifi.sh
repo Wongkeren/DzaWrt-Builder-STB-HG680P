@@ -273,8 +273,20 @@ EOF
         # touches wlan0. A manual firewall reload wipes these;
         # they are re-inserted on the next client/AP start and
         # on iface ifup hotplug in AP mode.
-        if "$NFT" list chain inet fw4 forward 2>/dev/null | grep -q 'dzawrt-wifi'; then
-            log "LAN forwarding rules already in fw4 forward chain"
+        # Stale tagged rules for a previous upstream (AP mode
+        # usb0) must not satisfy the check for this one
+        # (client wlan0): hardware 2026-12-26, AP->client
+        # switch kept usb0 rules, log said "already in chain",
+        # PC forwarding was rejected. Drop tagged rules that
+        # do not name $dev, then check for $dev specifically.
+        for h in $("$NFT" -a list chain inet fw4 forward 2>/dev/null | \
+            grep 'dzawrt-wifi' | grep -v "\"$dev\"" | \
+            sed -n 's/.*handle \([0-9][0-9]*\).*/\1/p'); do
+            "$NFT" delete rule inet fw4 forward handle "$h" >> "$LOG" 2>&1 || true
+        done
+        if "$NFT" list chain inet fw4 forward 2>/dev/null | \
+            grep 'dzawrt-wifi' | grep -q "\"$dev\""; then
+            log "LAN forwarding rules for $dev already in fw4 forward chain"
         elif "$NFT" -f - >> "$LOG" 2>&1 <<EOF
 insert rule inet fw4 forward iifname "br-lan" oifname "$dev" accept comment "dzawrt-wifi"
 insert rule inet fw4 forward iifname "$dev" oifname "br-lan" ct state established,related accept comment "dzawrt-wifi"
