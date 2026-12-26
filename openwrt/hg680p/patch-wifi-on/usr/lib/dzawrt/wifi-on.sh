@@ -90,8 +90,27 @@ EOF2
     log "interface data client $name dibersihkan ke proto none tanpa device"
 }
 
+delete_wireless_config_fs() {
+    # RTL8189FS only: even a disabled radio0 config makes
+    # wpad's global wdev set_config touch phy0 on boot/reload
+    # and lock the vendor driver (hardware 2026-12-26: wdev
+    # and ip route del stuck in D state, wlan0 gone, AP never
+    # started; deleting the config and rebooting brought the
+    # SSID back with AP stable). Remove the whole wireless
+    # config so netifd has no radio to evaluate; hostapd and
+    # wpa_supplicant run directly on wlan0. RTL8188FU keeps
+    # its stock config and netifd path.
+    grep -qi 'SDIO_ID=024C:F179' "$ROOT"/sys/bus/sdio/devices/*/uevent 2>/dev/null || return 0
+    for sec in $(sections wifi-iface) $(sections wifi-device); do
+        "$UCI" -q delete "wireless.$sec" 2>/dev/null || true
+    done
+    "$UCI" commit wireless 2>/dev/null || true
+    log "config wireless dihapus untuk RTL8189FS (wpad tidak menyentuh phy0)"
+}
+
 finish_ok() {
     sanitize_client_interface
+    delete_wireless_config_fs
     mkdir -p "$(dirname "$MARKER")" 2>/dev/null || true
     : > "$MARKER" 2>/dev/null || true
     install_hotplug
