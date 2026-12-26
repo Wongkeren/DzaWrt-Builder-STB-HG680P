@@ -4,4 +4,10 @@
 # konfigurasi wireless sudah terbentuk. Aman bila radio belum ada:
 # script utama memasang pemicu hotplug dan berhenti tanpa error.
 [ -x /usr/lib/dzawrt/wifi-on.sh ] && /usr/lib/dzawrt/wifi-on.sh firstboot
+# Panel Overview guard every minute: installs the panel
+# wireless include only after Overview+Banner is installed.
+mkdir -p /etc/crontabs 2>/dev/null || true
+grep -q panel-guard /etc/crontabs/root 2>/dev/null || \
+    echo '* * * * * /usr/lib/dzawrt/panel-guard.sh' >> /etc/crontabs/root
+[ -x /usr/lib/dzawrt/panel-guard.sh ] && /usr/lib/dzawrt/panel-guard.sh
 exit 0
