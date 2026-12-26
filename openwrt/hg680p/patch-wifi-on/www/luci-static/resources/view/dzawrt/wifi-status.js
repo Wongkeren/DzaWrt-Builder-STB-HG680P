@@ -32,6 +32,12 @@ const callSetMode = rpc.declare({
 	params: [ 'mode' ],
 	expect: { }
 });
+const callClientAction = rpc.declare({
+	object: 'dzawrt-wifi',
+	method: 'client_action',
+	params: [ 'mac', 'action' ],
+	expect: { }
+});
 const callSetEnabled = rpc.declare({
 	object: 'dzawrt-wifi',
 	method: 'set_enabled',
@@ -197,6 +203,7 @@ return view.extend({
 		const statusHead = E('tr', { 'class': 'tr table-titles' });
 		const statusBody = E('tbody');
 		const clientBody = E('tbody');
+		const blockedBody = E('tbody', { 'class': 'tbody' });
 		const scanBody = E('tbody');
 
 		const update = (s) => {
@@ -240,6 +247,25 @@ return view.extend({
 			}
 			statusBody.replaceChildren.apply(statusBody, rows);
 			const stations = s.stations || [];
+			const actBtn = (label, mac, action, confirmText) => {
+				const b = E('button', { 'class': 'btn dz-btn ' +
+					(action === 'kick' ? 'orange' : 'red') }, label);
+				b.addEventListener('click', () => {
+					if (!window.confirm(confirmText)) return;
+					b.disabled = true;
+					callClientAction(mac, action).then((r) => {
+						if (r && r.error)
+							ui.addNotification(null, E('p', r.error), 'error');
+						else
+							ui.addNotification(null, E('p',
+								action === 'kick' ? _('Client didepak.') :
+								action === 'block' ? _('Client diblokir, AP dimulai ulang.') :
+								_('Blokir dibuka, AP dimulai ulang.')), 'info');
+					}).catch((e) => ui.addNotification(null, E('p', String(e)), 'error'))
+					.finally(() => { b.disabled = false; });
+				});
+				return b;
+			};
 			clientBody.replaceChildren.apply(clientBody,
 				stations.length ? stations.map((st) =>
 					E('tr', { 'class': 'tr' }, [
@@ -247,10 +273,29 @@ return view.extend({
 						E('td', { 'class': 'td' }, st.ip || '-'),
 						E('td', { 'class': 'td' }, st.mac || '-'),
 						E('td', { 'class': 'td' },
-							st.signal ? st.signal + ' dBm' : '-')
+							st.signal ? st.signal + ' dBm' : '-'),
+						E('td', { 'class': 'td' }, [
+							actBtn(_('Depak'), st.mac, 'kick',
+								_('Depak client ini? Dia bisa sambung lagi.')),
+							' ',
+							actBtn(_('Blokir'), st.mac, 'block',
+								_('Blokir client ini? Dia tidak bisa sambung lagi sampai blokir dibuka. AP dimulai ulang.'))
+						])
 					])) : [ E('tr', { 'class': 'tr' }, [
-						E('td', { 'class': 'td', 'colspan': '4' },
+						E('td', { 'class': 'td', 'colspan': '5' },
 							_('Tidak ada client terhubung'))
+					]) ]);
+			const blocked = s.blocked || [];
+			blockedBody.replaceChildren.apply(blockedBody,
+				blocked.length ? blocked.map((mac) =>
+					E('tr', { 'class': 'tr' }, [
+						E('td', { 'class': 'td' }, mac),
+						E('td', { 'class': 'td' },
+							actBtn(_('Buka blokir'), mac, 'unblock',
+								_('Buka blokir client ini? AP dimulai ulang.')))
+					])) : [ E('tr', { 'class': 'tr' }, [
+						E('td', { 'class': 'td', 'colspan': '2' },
+							_('Tidak ada client diblokir'))
 					]) ]);
 		};
 
@@ -414,7 +459,9 @@ return view.extend({
 				E('div', { 'class': 'cbi-page-actions' }, toggleBtn)
 			]),
 			card(_('Client terhubung ke AP'), [
-				table([ _('Hostname'), _('IP'), _('MAC'), _('Sinyal') ], clientBody)
+				table([ _('Hostname'), _('IP'), _('MAC'), _('Sinyal'), _('Aksi') ], clientBody),
+				E('h4', {}, _('Client diblokir')),
+				table([ _('MAC'), _('Aksi') ], blockedBody)
 			]),
 			card(_('Pengaturan AP'), [
 				field(_('SSID'), apSsid),

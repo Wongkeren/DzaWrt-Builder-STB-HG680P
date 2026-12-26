@@ -23,6 +23,7 @@ CTRL="${DZAWRT_HOSTAPD_CTRL:-/var/run/hostapd-dzawrt}"
 CONF="$ROOT/etc/dzawrt/wifi.conf"
 LEASES="${DZAWRT_DHCP_LEASES:-$ROOT/tmp/dhcp.leases}"
 MANAGER="$ROOT/usr/lib/dzawrt/dzawrt-wifi.sh"
+BLOCKED="$ROOT/etc/dzawrt/blocked-macs"
 
 json_escape() {
     printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g' | tr -d '\000-\037'
@@ -250,6 +251,17 @@ status() {
         "$(json_escape "$sta_signal")" "$(json_escape "$sta_ip")" \
         "$(json_escape "$([ "$mode" = sta ] && echo "$channel" || echo "$sta_channel")")" \
         "$(json_escape "$sta_interface")"
+    printf '"blocked":['
+    first=1
+    if [ -f "$BLOCKED" ]; then
+        while read -r bmac; do
+            [ -n "$bmac" ] || continue
+            printf '%s"%s"' "$([ "$first" = 1 ] || echo ,)" \
+                "$(json_escape "$bmac")"
+            first=0
+        done < "$BLOCKED"
+    fi
+    printf '],'
     printf '"lan":{"ip":"%s","conflict":%s},' \
         "$(json_escape "$lan_ip")" "$lan_conflict"
     printf '"config":{"enabled":%s,"mode":"%s","ap_ssid":"%s","ap_channel":"%s","ap_encryption":"%s","ap_has_key":%s,"sta_ssid":"%s","sta_encryption":"%s","sta_has_key":%s,"sta_channel":"%s","sta_interface":"%s"}}\n' \
@@ -488,9 +500,41 @@ set_enabled() {
         "$([ "$enabled" = 1 ] && echo true || echo false)" "$mode"
 }
 
+client_action() {
+    read_args; load_conf
+    mac="$(get_str mac | tr 'A-F' 'a-f')"
+    action="$(get_str action)"
+    case "$mac" in
+        [0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]) ;;
+        *) err "MAC tidak valid" ;;
+    esac
+    mkdir -p "$ROOT/etc/dzawrt" 2>/dev/null || true
+    [ -f "$BLOCKED" ] || : > "$BLOCKED" 2>/dev/null || true
+    case "$action" in
+        kick)
+            timeout 5 "$IW" dev wlan0 station del "$mac" 2>/dev/null || true
+            ;;
+        block)
+            grep -qix "$mac" "$BLOCKED" 2>/dev/null || echo "$mac" >> "$BLOCKED"
+            sync 2>/dev/null || true
+            timeout 5 "$IW" dev wlan0 station del "$mac" 2>/dev/null || true
+            # Restart AP so hostapd reloads the deny list.
+            [ "$mode" = ap ] && apply_bg
+            ;;
+        unblock)
+            grep -vix "$mac" "$BLOCKED" > "$BLOCKED.tmp" 2>/dev/null || true
+            mv "$BLOCKED.tmp" "$BLOCKED" 2>/dev/null || true
+            sync 2>/dev/null || true
+            [ "$mode" = ap ] && apply_bg
+            ;;
+        *) err "action harus kick, block, atau unblock" ;;
+    esac
+    printf '{"ok":true,"mac":"%s","action":"%s"}\n' "$mac" "$action"
+}
+
 case "$1" in
     list)
-        echo '{"status":{},"scan":{},"set_ap":{"ssid":"str","channel":"int","encryption":"str","key":"str"},"set_sta":{"ssid":"str","encryption":"str","key":"str","interface":"str","channel":"int"},"set_mode":{"mode":"str"},"set_enabled":{"enabled":"bool"}}'
+        echo '{"status":{},"scan":{},"set_ap":{"ssid":"str","channel":"int","encryption":"str","key":"str"},"set_sta":{"ssid":"str","encryption":"str","key":"str","interface":"str","channel":"int"},"set_mode":{"mode":"str"},"set_enabled":{"enabled":"bool"},"client_action":{"mac":"str","action":"str"}}'
         ;;
     call)
         case "$2" in
@@ -500,6 +544,7 @@ case "$1" in
             set_sta) set_sta ;;
             set_mode) set_mode ;;
             set_enabled) set_enabled ;;
+            client_action) client_action ;;
             *) echo '{"error":"unknown method"}'; exit 1 ;;
         esac
         ;;

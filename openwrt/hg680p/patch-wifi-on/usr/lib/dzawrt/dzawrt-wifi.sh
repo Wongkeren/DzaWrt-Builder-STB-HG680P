@@ -596,6 +596,12 @@ gen_hostapd_conf() {
                 ;;
         esac
         echo "ctrl_interface=/var/run/hostapd-dzawrt"
+        # Blocked clients (LuCI Blokir): hostapd deny list.
+        mkdir -p "$ROOT/etc/dzawrt" 2>/dev/null || true
+        [ -f "$ROOT/etc/dzawrt/blocked-macs" ] || \
+            : > "$ROOT/etc/dzawrt/blocked-macs" 2>/dev/null || true
+        echo "macaddr_acl=0"
+        echo "deny_mac_file=$ROOT/etc/dzawrt/blocked-macs"
     } > "$HOSTAPD_RUN"
 }
 
