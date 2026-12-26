@@ -49,6 +49,14 @@ const callSetEnabled = rpc.declare({
 const DZ_CSS = `
 @keyframes dz-in { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
 @keyframes dz-pulse { 0% { box-shadow: 0 0 0 0 rgba(46,204,113,.55); } 70% { box-shadow: 0 0 0 10px rgba(46,204,113,0); } 100% { box-shadow: 0 0 0 0 rgba(46,204,113,0); } }
+@keyframes dz-spin { to { transform: rotate(360deg); } }
+.dz-loading { display:none; align-items:center; gap:12px; border-radius:14px;
+  padding:14px 18px; margin-bottom:16px; color:#fff !important; font-weight:700;
+  background:linear-gradient(120deg,#1565c0,#6a1b9a); box-shadow:0 8px 22px rgba(21,101,192,.35); }
+.dz-loading.on { display:flex; }
+.dz-spinner { width:26px; height:26px; flex:0 0 26px; border-radius:50%;
+  border:4px solid rgba(255,255,255,.35); border-top-color:#fff;
+  animation:dz-spin .8s linear infinite; }
 @keyframes dz-shine { from { background-position: 0% 50%; } to { background-position: 200% 50%; } }
 .dz-wrap { animation: dz-in .45s ease both; }
 .dz-hero { border-radius: 14px; padding: 18px 20px; color: #fff; margin-bottom: 16px;
@@ -173,6 +181,22 @@ return view.extend({
 				'selected': (current || 'none') === o[0] ? '' : null }, o[1])));
 
 		let wifiEnabled = cfg.enabled !== false;
+		let waitingFor = null, waitingSince = 0;
+		const loadingBox = E('div', { 'class': 'dz-loading' }, [
+			E('span', { 'class': 'dz-spinner' }),
+			E('span', { 'class': 'dz-loading-text' }, '')
+		]);
+		const startLoading = (mode, text) => {
+			waitingFor = mode; waitingSince = Date.now();
+			loadingBox.querySelector('.dz-loading-text').textContent = text;
+			loadingBox.classList.add('on');
+		};
+		const stopLoading = (text, isError) => {
+			waitingFor = null;
+			loadingBox.classList.remove('on');
+			if (text)
+				ui.addNotification(null, E('p', text), isError ? 'error' : 'info');
+		};
 		const toggleBtn = E('button', { 'class': 'btn dz-btn' });
 		const paintToggle = () => {
 			toggleBtn.textContent = wifiEnabled
@@ -208,6 +232,16 @@ return view.extend({
 
 		const update = (s) => {
 			s = s || {};
+			if (waitingFor) {
+				const done = s.active && s.mode === waitingFor &&
+					(waitingFor !== 'sta' || (s.sta && s.sta.connected && s.sta.ip));
+				if (done)
+					stopLoading(waitingFor === 'sta'
+						? _('Client terhubung, IP ') + s.sta.ip
+						: _('AP aktif, SSID ') + (s.ssid || ''));
+				else if (Date.now() - waitingSince > 90000)
+					stopLoading(_('Belum terhubung dalam 90 detik. Cek Status di bawah; bila gagal, AP menyala lagi otomatis.'), true);
+			}
 			if (typeof s.enabled === 'boolean' && !toggleBtn.disabled) {
 				wifiEnabled = s.enabled;
 				paintToggle();
@@ -314,13 +348,11 @@ return view.extend({
 			_('Simpan & aktifkan AP'));
 		applyAp.addEventListener('click', () => {
 			applyAp.disabled = true;
+			startLoading('ap', _('Mengaktifkan AP... menunggu SSID ') + apSsid.value + _(' muncul'));
 			callSetAp(apSsid.value, parseInt(apChannel.value, 10),
 				apEnc.value, apKey.value).then((r) => {
 				if (r && r.error)
-					ui.addNotification(null, E('p', r.error), 'error');
-				else
-					ui.addNotification(null, E('p',
-						_('Pengaturan AP diterapkan. SSID baru muncul dalam beberapa detik; sambungkan ulang WiFi bila perlu.')), 'info');
+					stopLoading(r.error, true);
 			}).catch((e) => ui.addNotification(null, E('p', String(e)), 'error'))
 			.finally(() => { applyAp.disabled = false; });
 		});
@@ -379,14 +411,12 @@ return view.extend({
 		});
 		confirmSta.addEventListener('click', () => {
 			confirmSta.disabled = true;
+			startLoading('sta', _('Menyambung sebagai client ke ') + staSsid.value + _('... menunggu terhubung dan dapat IP'));
 			callSetSta(staSsid.value, staEnc.value, staKey.value,
 				(staIface.value || 'wwan').trim(),
 				parseInt(staChannel.value, 10) || 0).then((r) => {
 				if (r && r.error)
-					ui.addNotification(null, E('p', r.error), 'error');
-				else
-					ui.addNotification(null, E('p',
-						_('Menyambung sebagai client... Bila gagal, AP DzaWrt menyala lagi otomatis.')), 'info');
+					stopLoading(r.error, true);
 			}).catch((e) => ui.addNotification(null, E('p', String(e)), 'error'))
 			.finally(() => { confirmSta.disabled = false; });
 		});
@@ -394,9 +424,8 @@ return view.extend({
 		const backAp = E('button', { 'class': 'btn dz-btn orange' },
 			_('Kembali ke mode AP'));
 		backAp.addEventListener('click', () => {
-			callSetMode('ap').then(() =>
-				ui.addNotification(null, E('p', _('Mode AP diaktifkan.')), 'info'))
-			.catch((e) => ui.addNotification(null, E('p', String(e)), 'error'));
+			startLoading('ap', _('Kembali ke mode AP... menunggu SSID muncul'));
+			callSetMode('ap').catch((e) => stopLoading(String(e), true));
 		});
 
 		const scanBtn = E('button', { 'class': 'btn dz-btn' },
@@ -454,6 +483,7 @@ return view.extend({
 				E('h2', {}, _('WiFi DzaWrt')),
 				E('p', {}, _('WiFi internal HG680P. Satu radio, satu mode aktif: AP atau client.'))
 			]),
+			loadingBox,
 			card(_('Status'), [
 				E('table', { 'class': 'table' }, [ statusHead, statusBody ]),
 				E('div', { 'class': 'cbi-page-actions' }, toggleBtn)
