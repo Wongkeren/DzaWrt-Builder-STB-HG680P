@@ -90,6 +90,11 @@ EOF2
     log "interface data client $name dibersihkan ke proto none tanpa device"
 }
 
+sections() {
+    "$UCI" -q show wireless 2>/dev/null | \
+        sed -n "s/^wireless\.\([^.=]*\)=$1\$/\1/p"
+}
+
 delete_wireless_config_fs() {
     # RTL8189FS only: even a disabled radio0 config makes
     # wpad's global wdev set_config touch phy0 on boot/reload
@@ -126,6 +131,27 @@ finish_ok() {
     exit 0
 }
 
+# RTL8189FS fast path: never prepare a wireless config at
+# all. Preparing then deleting it (previous build) let
+# netifd regenerate a stock radio0/OpenWrt config after the
+# delete, and wpad evaluated phy0 again (hardware
+# 2026-12-26 run #54: config back with channel 1 NOHT, AP
+# stuck after br-lan, load 8.3). Delete whatever exists,
+# start the direct manager, done.
+if grep -qi 'SDIO_ID=024C:F179' "$ROOT"/sys/bus/sdio/devices/*/uevent 2>/dev/null; then
+    sanitize_client_interface
+    delete_wireless_config_fs
+    mkdir -p "$(dirname "$MARKER")" 2>/dev/null || true
+    : > "$MARKER" 2>/dev/null || true
+    install_hotplug
+    sync 2>/dev/null || true
+    log "RTL8189FS: tanpa config wireless, AP/client langsung bypass netifd"
+    if [ -x "$ROOT/usr/lib/dzawrt/dzawrt-wifi.sh" ]; then
+        "$ROOT/usr/lib/dzawrt/dzawrt-wifi.sh" start
+    fi
+    exit 0
+fi
+
 phys=""
 for d in "$PHY_DIR"/phy*; do
     [ -e "$d" ] || continue
@@ -136,11 +162,6 @@ if [ -z "$phys" ]; then
     log "PHY belum terdeteksi, menunggu hotplug"
     exit 0
 fi
-
-sections() {
-    "$UCI" -q show wireless 2>/dev/null | \
-        sed -n "s/^wireless\.\([^.=]*\)=$1\$/\1/p"
-}
 
 if ! "$UCI" -q show wireless >/dev/null 2>&1; then
     "$WIFI" config >/dev/null 2>&1 || true
