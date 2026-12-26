@@ -620,6 +620,17 @@ start_ap() {
             rm -f "$ROOT/etc/dzawrt-wifi-ap-dicoba" 2>/dev/null || true
             sync 2>/dev/null || true
             load_conf
+        elif [ ! -f "$ROOT/etc/dzawrt-wifi-ap-retry" ]; then
+            # One automatic retry: the previous failure may have
+            # been external (wpad wdev race, hardware 2026-12-26)
+            # and holding AP forever needs manual marker removal.
+            # Retry once with the same config; a second failure
+            # holds as before.
+            log "ANTI HANG-LOOP: previous AP not proven stable, retrying once automatically"
+            : > "$ROOT/etc/dzawrt-wifi-ap-retry" 2>/dev/null || true
+            rm -f "$ROOT/etc/dzawrt-wifi-ap-dicoba" \
+                  "$ROOT/etc/dzawrt-wifi-ap-dimatikan" 2>/dev/null || true
+            sync 2>/dev/null || true
         else
             log "ANTI HANG-LOOP: previous AP not proven stable, hostapd NOT started. Retry: rm /etc/dzawrt-wifi-ap-dicoba; sync; reboot"
             : > "$ROOT/etc/dzawrt-wifi-ap-dimatikan" 2>/dev/null || true
@@ -667,6 +678,7 @@ start_ap() {
     if pid_alive "$pid" && \
        timeout 5 "$IW" dev wlan0 info 2>/dev/null | grep -q 'type AP'; then
         : > "$ROOT/etc/dzawrt-wifi-ap-stabil" 2>/dev/null || true
+        rm -f "$ROOT/etc/dzawrt-wifi-ap-retry" 2>/dev/null || true
         rm -f "$ROOT/etc/dzawrt-wifi-ap-dicoba" 2>/dev/null || true
         cp "$CONF" "$CONF_BAK" 2>/dev/null || true
         sync 2>/dev/null || true
