@@ -636,7 +636,11 @@ start_ap() {
         return 0
     fi
     # Anti hang-loop: previous AP attempt never proved stable.
-    if [ -f "$ROOT/etc/dzawrt-wifi-ap-dicoba" ] && \
+    # Runtime applies (user in LuCI, LAN reachable) skip the
+    # restore: changing SSID twice within the 60s monitor
+    # window reverted the new name (hardware 2026-12-26).
+    if [ "${DZAWRT_RUNTIME:-0}" != 1 ] && \
+       [ -f "$ROOT/etc/dzawrt-wifi-ap-dicoba" ] && \
        [ ! -f "$ROOT/etc/dzawrt-wifi-ap-stabil" ]; then
         if [ -f "$CONF_BAK" ] && ! cmp -s "$CONF" "$CONF_BAK"; then
             log "ANTI HANG-LOOP: AP settings not proven, restoring last known-good config"
@@ -697,10 +701,15 @@ start_ap() {
     fi
     # Stability monitor in background: SSID is already up, do
     # not block boot/reboot for PANTAU seconds.
-    ( sleep "$PANTAU"; ap_monitor ) >/dev/null 2>&1 &
+    gen=$(cat "$ROOT/tmp/dzawrt-ap-gen" 2>/dev/null || echo 0)
+    gen=$((gen + 1)); echo "$gen" > "$ROOT/tmp/dzawrt-ap-gen" 2>/dev/null || true
+    ( sleep "$PANTAU"; ap_monitor "$gen" ) >/dev/null 2>&1 &
     return 0
 }
 ap_monitor() {
+    # Stale monitor from a previous AP start must not restore
+    # or bless a newer config.
+    [ "$(cat "$ROOT/tmp/dzawrt-ap-gen" 2>/dev/null)" = "$1" ] || return 0
     load_conf
     if [ "$enabled" = 0 ]; then
         log "WiFi disabled during AP monitor, not restoring"
@@ -871,6 +880,7 @@ start_sta() {
 load_conf
 case "${1:-start}" in
     start|apply)
+        [ "$1" = apply ] && DZAWRT_RUNTIME=1
         # Boot/hotplug and LuCI apply share this path. On apply the
         # caller stops the old mode first via "apply" handling in
         # rpcd (stop + start in background). A manual Disable
@@ -887,9 +897,9 @@ case "${1:-start}" in
             esac
         fi
         ;;
-    ap)  enabled=1; mode=ap;  save_conf; stop_all; start_ap ;;
+    ap)  enabled=1; mode=ap;  save_conf; stop_all; DZAWRT_RUNTIME=1 start_ap ;;
     sta) enabled=1; mode=sta; save_conf; stop_all; start_sta ;;
-    enable) enable_wifi ;;
+    enable) DZAWRT_RUNTIME=1 enable_wifi ;;
     disable) disable_wifi ;;
     stop) stop_all ;;
     ap-internet)
