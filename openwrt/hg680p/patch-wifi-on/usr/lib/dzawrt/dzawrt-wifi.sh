@@ -179,7 +179,12 @@ remove_sta_interface() {
     for name in $names; do
         valid_iface_name "$name" || continue
         dev="$("$UCI" -q get "network.$name.device" 2>/dev/null)"
-        # Only remove our own wlan0 client interface.
+        [ -n "$dev" ] || dev="$("$UCI" -q get "network.$name.dzawrt_device" 2>/dev/null)"
+        # Only remove our own wlan0 client interface. Since the
+        # no-device change it carries dzawrt_device, not device;
+        # checking device alone left wwan behind on AP switch
+        # and the next client connect rejected its own name
+        # (hardware 2026-12-26).
         [ "$dev" = "wlan0" ] || continue
         # No ifdown: auto=0 interface was never brought up by
         # netifd, and netifd must not touch wlan0.

@@ -399,6 +399,7 @@ check_interface_free() {
     existing="$("$UCI" -q get "network.$1" 2>/dev/null)" || return 0
     [ -n "$existing" ] || return 0
     dev="$("$UCI" -q get "network.$1.device" 2>/dev/null)"
+    [ -n "$dev" ] || dev="$("$UCI" -q get "network.$1.dzawrt_device" 2>/dev/null)"
     [ "$dev" = "wlan0" ] && return 0
     err "Nama interface $1 sudah dipakai interface lain; pilih nama lain (mis. wwan)"
 }
