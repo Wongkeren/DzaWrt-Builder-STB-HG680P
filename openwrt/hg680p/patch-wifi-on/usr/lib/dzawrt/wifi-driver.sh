@@ -61,14 +61,31 @@ atur_wpad() { # $1 = stop (RTL8189FS) | start (RTL8188FU)
     # the driver loads, so nothing can evaluate phy0. The
     # direct hostapd/wpa_supplicant path does not need it.
     # RTL8188FU keeps the stock path: enable and start again.
-    [ -x "$ROOT/etc/init.d/wpad" ] || return 0
     if [ "$1" = stop ]; then
-        "$ROOT/etc/init.d/wpad" stop >> "$LOG" 2>&1 || true
-        "$ROOT/etc/init.d/wpad" disable >> "$LOG" 2>&1 || true
-        log "wpad dihentikan untuk RTL8189FS (jalur langsung)"
+        [ -x "$ROOT/etc/init.d/wpad" ] && \
+            "$ROOT/etc/init.d/wpad" stop >> "$LOG" 2>&1 || true
+        [ -x "$ROOT/etc/init.d/wpad" ] && \
+            "$ROOT/etc/init.d/wpad" disable >> "$LOG" 2>&1 || true
+        # Disabling wpad alone is not enough: netifd itself
+        # spawns wdev.uc phy0 set_config when the PHY appears
+        # (hardware 2026-12-26, four wdev processes in D state
+        # with wpad disabled). Move the script aside so netifd
+        # cannot evaluate phy0 at all; direct hostapd and
+        # wpa_supplicant do not use it.
+        if [ -f "$ROOT/usr/share/hostap/wdev.uc" ]; then
+            mv "$ROOT/usr/share/hostap/wdev.uc" \
+               "$ROOT/usr/share/hostap/wdev.uc.dzawrt-off" 2>/dev/null || true
+        fi
+        log "wpad+wdev dimatikan untuk RTL8189FS (jalur langsung)"
     else
-        "$ROOT/etc/init.d/wpad" enable >> "$LOG" 2>&1 || true
-        "$ROOT/etc/init.d/wpad" start >> "$LOG" 2>&1 || true
+        if [ -f "$ROOT/usr/share/hostap/wdev.uc.dzawrt-off" ]; then
+            mv "$ROOT/usr/share/hostap/wdev.uc.dzawrt-off" \
+               "$ROOT/usr/share/hostap/wdev.uc" 2>/dev/null || true
+        fi
+        [ -x "$ROOT/etc/init.d/wpad" ] && \
+            "$ROOT/etc/init.d/wpad" enable >> "$LOG" 2>&1 || true
+        [ -x "$ROOT/etc/init.d/wpad" ] && \
+            "$ROOT/etc/init.d/wpad" start >> "$LOG" 2>&1 || true
     fi
 }
 pindai() {
