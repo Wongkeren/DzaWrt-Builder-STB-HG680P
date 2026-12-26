@@ -51,20 +51,40 @@ load() {
     sync 2>/dev/null || true
     timeout 20 "$MODPROBE" "$@" >> "$LOG" 2>&1 || log "gagal memuat $1"
 }
+atur_wpad() { # $1 = stop (RTL8189FS) | start (RTL8188FU)
+    # wpad's global wdev evaluates phy0 whenever a wireless
+    # config exists, and netifd regenerates a stock config
+    # after we delete it (hardware 2026-12-26 reboot: config
+    # recreated 11:47, wdev set_config locked the vendor
+    # driver, SSID gone, load 6). Deleting the config is a
+    # race; on RTL8189FS stop and disable wpad itself before
+    # the driver loads, so nothing can evaluate phy0. The
+    # direct hostapd/wpa_supplicant path does not need it.
+    # RTL8188FU keeps the stock path: enable and start again.
+    [ -x "$ROOT/etc/init.d/wpad" ] || return 0
+    if [ "$1" = stop ]; then
+        "$ROOT/etc/init.d/wpad" stop >> "$LOG" 2>&1 || true
+        "$ROOT/etc/init.d/wpad" disable >> "$LOG" 2>&1 || true
+        log "wpad dihentikan untuk RTL8189FS (jalur langsung)"
+    else
+        "$ROOT/etc/init.d/wpad" enable >> "$LOG" 2>&1 || true
+        "$ROOT/etc/init.d/wpad" start >> "$LOG" 2>&1 || true
+    fi
+}
 pindai() {
     found=0
     for d in "$ROOT"/sys/bus/sdio/devices/*; do
         [ -e "$d/vendor" ] || continue
         id="$(cat "$d/vendor" 2>/dev/null):$(cat "$d/device" 2>/dev/null)"
         case "$id" in
-            0x024c:0xf179) load 8189fs "RTL8189FS $id"; found=1 ;;
+            0x024c:0xf179) atur_wpad stop; load 8189fs "RTL8189FS $id"; found=1 ;;
         esac
     done
     for d in "$ROOT"/sys/bus/usb/devices/*; do
         [ -e "$d/idVendor" ] || continue
         id="$(cat "$d/idVendor" 2>/dev/null):$(cat "$d/idProduct" 2>/dev/null)"
         case "$id" in
-            0bda:f179|0bda:8179) load rtl8xxxu "RTL8188FU $id"; found=1 ;;
+            0bda:f179|0bda:8179) atur_wpad start; load rtl8xxxu "RTL8188FU $id"; found=1 ;;
         esac
     done
     [ "$found" = 1 ]
