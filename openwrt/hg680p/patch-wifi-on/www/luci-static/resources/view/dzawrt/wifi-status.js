@@ -359,8 +359,18 @@ return view.extend({
 			'checked': cfg.ap_isolate === '1' ? '' : null });
 		const apHidden = E('input', { 'type': 'checkbox',
 			'checked': cfg.ap_hidden === '1' ? '' : null });
-		const apCountry = E('input', { 'type': 'text', 'class': 'cbi-input-text',
-			'maxlength': '2', 'value': cfg.ap_country || 'ID' });
+		const apCountry = E('select', { 'class': 'cbi-input-select' },
+			[ [ 'ID', 'ID - Indonesia' ], [ 'MY', 'MY - Malaysia' ],
+			  [ 'SG', 'SG - Singapura' ], [ 'TH', 'TH - Thailand' ],
+			  [ 'PH', 'PH - Filipina' ], [ 'VN', 'VN - Vietnam' ],
+			  [ 'BN', 'BN - Brunei' ], [ 'AU', 'AU - Australia' ],
+			  [ 'JP', 'JP - Jepang' ], [ 'KR', 'KR - Korea' ],
+			  [ 'CN', 'CN - Tiongkok' ], [ 'HK', 'HK - Hong Kong' ],
+			  [ 'TW', 'TW - Taiwan' ], [ 'IN', 'IN - India' ],
+			  [ 'GB', 'GB - Inggris' ], [ 'DE', 'DE - Jerman' ],
+			  [ 'US', 'US - Amerika' ], [ '00', '00 - Dunia' ] ].map((o) =>
+				E('option', { 'value': o[0],
+					'selected': (cfg.ap_country || 'ID') === o[0] ? '' : null }, o[1])));
 		const schedEnabled = E('input', { 'type': 'checkbox',
 			'checked': cfg.sched_enabled === '1' ? '' : null });
 		const schedOff = E('input', { 'type': 'time', 'class': 'cbi-input-text',
@@ -549,7 +559,7 @@ return view.extend({
 				field(_('Max client'), apMaxSta),
 				field(_('AP Isolate (client tidak saling lihat)'), apIsolate),
 				field(_('Sembunyi SSID'), apHidden),
-				field(_('Negara (kode 2 huruf)'), apCountry),
+				field(_('Negara'), apCountry),
 				field(_('Jadwal WiFi aktif'), schedEnabled),
 				field(_('WiFi mati jam'), schedOff),
 				field(_('WiFi nyala jam'), schedOn),

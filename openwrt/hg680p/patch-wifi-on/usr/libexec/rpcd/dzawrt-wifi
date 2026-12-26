@@ -454,7 +454,7 @@ set_ap() {
     new_isolate="$(get_str isolate)"; case "$new_isolate" in 1|true) new_isolate=1 ;; *) new_isolate=0 ;; esac
     new_hidden="$(get_str hidden)"; case "$new_hidden" in 1|true) new_hidden=1 ;; *) new_hidden=0 ;; esac
     new_country="$(get_str country | tr 'a-z' 'A-Z')"
-    case "$new_country" in [A-Z][A-Z]) ;; *) new_country=ID ;; esac
+    case "$new_country" in [A-Z][A-Z]|00) ;; *) new_country=ID ;; esac
     new_sched="$(get_str sched_enabled)"; case "$new_sched" in 1|true) new_sched=1 ;; *) new_sched=0 ;; esac
     new_sched_off="$(get_str sched_off)"; case "$new_sched_off" in [0-2][0-9]:[0-5][0-9]) ;; *) new_sched_off=23:00 ;; esac
     new_sched_on="$(get_str sched_on)"; case "$new_sched_on" in [0-2][0-9]:[0-5][0-9]) ;; *) new_sched_on=05:00 ;; esac
