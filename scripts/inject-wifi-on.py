@@ -23,7 +23,8 @@ REQUIRED = (
     'usr/share/rpcd/acl.d/luci-app-dzawrt-wifi.json',
     'www/luci-static/resources/view/dzawrt/wifi-status.js',
     'www/luci-static/resources/view/status/include/60_wifi.js',
-    'www/luci-static/resources/view/status/include/60_dzav_wifi_49acf934.js',
+    'usr/lib/dzawrt/panel/60_dzav_wifi_49acf934.js',
+    'usr/lib/dzawrt/panel-guard.sh',
 )
 # Berkas data (bukan executable): config hostapd + LuCI.
 DATA_FILES = {
@@ -33,7 +34,8 @@ DATA_FILES = {
     'usr/share/rpcd/acl.d/luci-app-dzawrt-wifi.json',
     'www/luci-static/resources/view/dzawrt/wifi-status.js',
     'www/luci-static/resources/view/status/include/60_wifi.js',
-    'www/luci-static/resources/view/status/include/60_dzav_wifi_49acf934.js',
+    'usr/lib/dzawrt/panel/60_dzav_wifi_49acf934.js',
+    'usr/lib/dzawrt/panel-guard.sh',
 }
 # Hanya stack nirkabel umum yang dimuat awal. Driver perangkat
 # (rtl8xxxu/8189fs) dipilih wifi-driver.sh dari ID SDIO/USB
