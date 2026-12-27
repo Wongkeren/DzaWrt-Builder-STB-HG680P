@@ -20,6 +20,10 @@ for DEV in usb0 eth1; do
   uci set network.$IF.metric='20'
 done
 uci commit network
+# DHCP authoritative: clients (Windows) accept the lease at
+# once instead of lingering on Unidentified network after boot.
+uci set dhcp.lan.force='1'
+uci commit dhcp
 for Z in $(uci show firewall | grep "=zone" | cut -d. -f2 | cut -d= -f1); do
   if [ "$(uci -q get firewall.$Z.name)" = "wan" ]; then
     uci add_list firewall.$Z.network='tether_usb0'
