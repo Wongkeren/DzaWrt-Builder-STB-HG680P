@@ -54,6 +54,9 @@ case "$version" in
   25.*) ;;
   *) [ "$manajer_modem" = "wwand" ] && manajer_modem=modemmanager ;;
 esac
+tambah_update \
+  "Modem manager: $manajer_nama." \
+  "Manajer modem: $manajer_nama."
 if [ "$manajer_modem" = "wwand" ]; then
   manajer_nama="wwand"
 else
