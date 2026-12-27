@@ -16,3 +16,9 @@ __pycache__/
 # binary vendor tidak disimpan di repo.
 !files/root/wwand-packages/*.apk.b64
 !files/root/dzawrt-apps-vendor/*.apk.b64
+openwrt/hg680p/patch-wifi-on/
+openwrt/hg680p/mm-autofix/
+openwrt/hg680p/wwan-autofix/
+files/root/wwand-packages/
+scripts/microsd-only-image.py
+.dzawrt-private/

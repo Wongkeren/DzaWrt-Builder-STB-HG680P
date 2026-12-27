@@ -80,6 +80,16 @@ jobs:
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
+      - name: Ambil komponen privat DzaWrt
+        uses: actions/checkout@v4
+        with:
+          repository: Wongkeren/DzaWrt-Private
+          token: ${{ secrets.DZAWRT_PRIVATE_TOKEN }}
+          path: .dzawrt-private
+      - name: Pasang komponen privat
+        run: |
+          tar xzf .dzawrt-private/dzawrt-private-bundle.tar.gz
+          rm -rf .dzawrt-private
       - name: Cache ImageBuilder armsr/armv8
         uses: actions/cache@v4
         with:
