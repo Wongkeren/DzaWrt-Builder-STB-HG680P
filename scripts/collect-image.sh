@@ -18,7 +18,7 @@ pilihan="${4:-}"
 wifi_internal=true; nikki=false; openclash=false; tomato=false
 adguard=false; panel_dzawrt=true; jarviswrt=false
 manajer_modem=wwand; sumber_kernel=ophub; optimasi_starlink=false
-tinyfilemanager=true; alat_tambahan=true
+tinyfilemanager=true; alat_tambahan=true; microsd_only=false
 sumber_rootfs=imagebuilder
 for kv in $pilihan; do
   case "$kv" in
@@ -35,6 +35,7 @@ for kv in $pilihan; do
     tinyfilemanager=*) tinyfilemanager="${kv#*=}" ;;
     alat_tambahan=*) alat_tambahan="${kv#*=}" ;;
     sumber_rootfs=*) sumber_rootfs="${kv#*=}" ;;
+    microsd_only=*) microsd_only="${kv#*=}" ;;
   esac
 done
 centang() { [ "$1" = "true" ] && echo "x" || echo " "; }
@@ -119,7 +120,8 @@ for f in dist/*.img.gz; do
   [ -n "$kver" ] || kver="$cabang"
   tanggal="$(printf '%s' "$base" | sed -n 's/.*_\(20[0-9][0-9]\.[0-9][0-9]\.[0-9][0-9]\).*/\1/p')"
   [ -n "$tanggal" ] || tanggal="$(date -u '+%Y.%m.%d')"
-  baru="dzawrt-hg680p-openwrt-${version}-${sumber_kernel}-k${kver}-${tanggal}-${wifi_slug}.img.gz"
+  emmc_slug=""; [ "$microsd_only" = "true" ] && emmc_slug="-microsd-only"
+  baru="dzawrt-hg680p-openwrt-${version}-${sumber_kernel}-k${kver}-${tanggal}-${wifi_slug}${emmc_slug}.img.gz"
   [ "$base" = "$baru" ] || mv -v "$f" "dist/$baru"
 done
 ls -lh dist
@@ -143,6 +145,10 @@ if [ "$wifi_internal" = "true" ] && [ "${DZA_SKIP_8189:-}" != "1" ]; then
   esac
   echo "Patch DTB SDIO konservatif 50MHz..."
   python3 "$(dirname "$0")/patch-dtb-image.py" dist/*.img.gz
+fi
+if [ "$microsd_only" = "true" ]; then
+  echo "microSD Only: boot hanya dari microSD..."
+  python3 "$(dirname "$0")/microsd-only-image.py" dist/*.img.gz
 fi
 echo "Verifikasi boot image..."
 # Gerbang verifikasi boot: FAT32 wajib berisi zImage/uInitrd/DTB p212,
@@ -212,6 +218,11 @@ if [ "$jarviswrt" = "true" ]; then
   tambah_update \
     "JarvisWrt is included: phone users get the Android app at https://github.com/Wongkeren/DzaWrt-Build-Android-Universal/releases" \
     "JarvisWrt terpasang: pengguna HP ambil aplikasi Android-nya di https://github.com/Wongkeren/DzaWrt-Build-Android-Universal/releases"
+fi
+if [ "$microsd_only" = "true" ]; then
+  tambah_update \
+    "microSD Only build for damaged/bootlooping eMMC: boots only from microSD, eMMC ignored." \
+    "Build microSD Only khusus eMMC rusak/bootloop: boot hanya dari microSD, eMMC diabaikan."
 fi
 # Perbaikan patch terakhir saja: subjek commit terbaru.
 if git rev-parse --git-dir >/dev/null 2>&1; then

@@ -62,6 +62,10 @@ on:
         description: Alat tambahan htop/nano/parted/e2fsprogs/fdisk/lsblk/resize2fs/dosfstools (matikan untuk image lebih ringan)
         type: boolean
         default: true
+      microsd_only:
+        description: Khusus microSD Only (khusus eMMC rusak/bootloop, boot hanya dari microSD)
+        type: boolean
+        default: false
       manajer_modem:
         description: Manajer modem (wwand hanya 25.12.7/cabang 25; 24.10.8 otomatis ModemManager)
         type: choice
@@ -137,7 +141,7 @@ jobs:
             panel_dzawrt=${{ inputs.panel_dzawrt }}
             jarviswrt=${{ inputs.jarviswrt }} optimasi_starlink=${{ inputs.optimasi_starlink }}
             tinyfilemanager=${{ inputs.tinyfilemanager }} alat_tambahan=${{ inputs.alat_tambahan }}
-            manajer_modem=${{ inputs.manajer_modem }}
+            manajer_modem=${{ inputs.manajer_modem }} microsd_only=${{ inputs.microsd_only }}
         run: |
           sudo apt-get install -y -qq e2fsprogs btrfs-progs kmod mtools
           V="$(cat rootfs.tar.gz.version)"
