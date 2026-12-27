@@ -60,6 +60,7 @@ def parse_args(argv=None):
     p.add_argument('--optimasi-starlink', type=bool_arg, default=False)
     p.add_argument('--tinyfilemanager', type=bool_arg, default=True)
     p.add_argument('--alat-tambahan', type=bool_arg, default=True)
+    p.add_argument('--tailscale', type=bool_arg, default=False)
     p.add_argument('--manajer-modem', choices=('wwand', 'modemmanager'),
                    default='wwand')
     # Argumen lama diterima agar workflow aktif versi sebelumnya tetap
@@ -133,6 +134,8 @@ def asu_packages(a):
     for app in APP_DEPS:
         if getattr(a, app):
             packages += APP_DEPS[app]
+    if a.tailscale or a.jarviswrt:
+        packages += ('tailscale', 'luci-app-tailscale-community')
     if a.adguard:
         # LuCI AdGuard resmi hanya ada di feed cabang 25; cabang 24
         # memakai LuCI AdGuard Home 24 buatan DzaWrt 1.0.2-r1 tertanam.
@@ -180,6 +183,7 @@ def plan(a):
         'aplikasi': {app: getattr(a, app) for app in APPS},
         'tinyfilemanager': a.tinyfilemanager,
         'alat_tambahan': a.alat_tambahan,
+        'tailscale': a.tailscale,
         'manajer_modem': a.manajer_modem,
         'manajer_modem_diminta': a.manajer_modem_diminta,
         'manajer_modem_otomatis': a.manajer_modem_otomatis,

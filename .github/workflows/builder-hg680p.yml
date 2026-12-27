@@ -62,6 +62,10 @@ on:
         description: Alat tambahan htop/nano/parted/e2fsprogs/fdisk/lsblk/resize2fs/dosfstools (matikan untuk image lebih ringan)
         type: boolean
         default: true
+      tailscale:
+        description: Tailscale + LuCI Tailscale Community
+        type: boolean
+        default: false
       microsd_only:
         description: Khusus microSD Only (khusus eMMC rusak/bootloop, boot hanya dari microSD)
         type: boolean
@@ -116,6 +120,7 @@ jobs:
           --optimasi-starlink '${{ inputs.optimasi_starlink }}'
           --tinyfilemanager '${{ inputs.tinyfilemanager }}'
           --alat-tambahan '${{ inputs.alat_tambahan }}'
+          --tailscale '${{ inputs.tailscale }}'
           --manajer-modem '${{ inputs.manajer_modem }}'
       - name: Cek kernel upstream (SHA256 tercatat)
         env:
@@ -150,7 +155,7 @@ jobs:
             adguard=${{ inputs.adguard }}
             panel_dzawrt=${{ inputs.panel_dzawrt }}
             jarviswrt=${{ inputs.jarviswrt }} optimasi_starlink=${{ inputs.optimasi_starlink }}
-            tinyfilemanager=${{ inputs.tinyfilemanager }} alat_tambahan=${{ inputs.alat_tambahan }}
+            tinyfilemanager=${{ inputs.tinyfilemanager }} alat_tambahan=${{ inputs.alat_tambahan }} tailscale=${{ inputs.tailscale }}
             manajer_modem=${{ inputs.manajer_modem }} microsd_only=${{ inputs.microsd_only }}
         run: |
           sudo apt-get install -y -qq e2fsprogs btrfs-progs kmod mtools
