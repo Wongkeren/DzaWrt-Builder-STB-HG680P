@@ -164,9 +164,11 @@ jobs:
           else
             wifi_label='WIFI Off'; wifi_tag='wifi-off'
           fi
-          tag="hg680p-openwrt-$V-${{ inputs.sumber_kernel }}-${cabang}-$wifi_tag"
+          manajer='${{ inputs.manajer_modem }}'
+          case "$V" in 24.*) manajer='modemmanager' ;; esac
+          tag="hg680p-openwrt-$V-${{ inputs.sumber_kernel }}-${cabang}-$wifi_tag-$manajer"
           img="$(ls dist/*.img.gz | head -n 1)"
           kver="$(basename "$img" | sed -n 's/.*-k\([0-9][0-9.]*[0-9]\).*/\1/p')"
           [ -n "$kver" ] || kver="$cabang"
-          judul="DzaWrt HG680P-OpenWrt $V-${{ inputs.sumber_kernel }} kernel $kver - $wifi_label"
+          judul="DzaWrt HG680P-OpenWrt $V-${{ inputs.sumber_kernel }} kernel $kver - $wifi_label - $manajer"
           bash scripts/publish-latest.sh "$tag" "$judul" dist/notes.md "hg680p-openwrt-$V-${{ inputs.sumber_kernel }}-" dist/*.img.gz dist/*-rootfs.tar.gz dist/SHA256SUMS.txt

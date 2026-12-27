@@ -124,7 +124,7 @@ for f in dist/*.img.gz; do
   tanggal="$(printf '%s' "$base" | sed -n 's/.*_\(20[0-9][0-9]\.[0-9][0-9]\.[0-9][0-9]\).*/\1/p')"
   [ -n "$tanggal" ] || tanggal="$(date -u '+%Y.%m.%d')"
   emmc_slug=""; [ "$microsd_only" = "true" ] && emmc_slug="-microsd-only"
-  baru="dzawrt-hg680p-openwrt-${version}-${sumber_kernel}-k${kver}-${tanggal}-${wifi_slug}${emmc_slug}.img.gz"
+  baru="dzawrt-hg680p-openwrt-${version}-${sumber_kernel}-k${kver}-${tanggal}-${wifi_slug}-${manajer_modem}${emmc_slug}.img.gz"
   [ "$base" = "$baru" ] || mv -v "$f" "dist/$baru"
 done
 ls -lh dist
