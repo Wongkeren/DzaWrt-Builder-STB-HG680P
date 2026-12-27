@@ -190,79 +190,31 @@ tambah_update() {
   updates_en+=("$1")
   updates_id+=("$2")
 }
+# Inti OpenWrt saja.
 tambah_update \
-  "Updated the HG680P firmware base to OpenWrt $version with the $kernel_nama $kernel kernel ($kernel_versi) and a $partition_mib MiB rootfs partition." \
-  "Memperbarui basis firmware HG680P ke OpenWrt $version dengan kernel $kernel_nama $kernel ($kernel_versi) dan partisi rootfs $partition_mib MiB."
-if [ "$sumber_rootfs" = "asu" ]; then
-  tambah_update \
-    "Built the rootfs with the official OpenWrt ASU service after the automatic ImageBuilder attempt." \
-    "Membangun rootfs dengan layanan ASU resmi OpenWrt sesudah percobaan ImageBuilder otomatis."
-else
-  tambah_update \
-    "Built the rootfs on the builder runner with the official OpenWrt ImageBuilder, avoiding the ASU queue." \
-    "Membangun rootfs di runner builder dengan ImageBuilder resmi OpenWrt, tanpa antre ASU."
-fi
-if [ -n "$rootfs_name" ]; then
-  tambah_update \
-    "Shared the armsr/armv8 rootfs archive ($rootfs_name) alongside the image for reuse and inspection." \
-    "Membagikan arsip rootfs armsr/armv8 ($rootfs_name) bersama image untuk dipakai ulang dan diperiksa."
-fi
+  "OpenWrt $version, $kernel_nama kernel $kernel ($kernel_versi), rootfs $partition_mib MiB." \
+  "OpenWrt $version, kernel $kernel_nama $kernel ($kernel_versi), rootfs $partition_mib MiB."
+# Versi aplikasi terpaku di katalog builder.
+versi_app() { grep -o "$1" scripts/inject-apps.py | head -1; }
+[ "$tomato" = "true" ] && tambah_update \
+  "Tomato Tunnel $(versi_app 'luci-app-tomato-tunnel_[0-9.]*' | sed 's/.*_//')." \
+  "Tomato Tunnel $(versi_app 'luci-app-tomato-tunnel_[0-9.]*' | sed 's/.*_//')."
+[ "$openclash" = "true" ] && tambah_update \
+  "OpenClash $(versi_app 'luci-app-openclash-[0-9.]*' | sed 's/.*-//'), mihomo core $(versi_app 'mihomo-linux-arm64-v[0-9.]*' | sed 's/.*-v//')." \
+  "OpenClash $(versi_app 'luci-app-openclash-[0-9.]*' | sed 's/.*-//'), core mihomo $(versi_app 'mihomo-linux-arm64-v[0-9.]*' | sed 's/.*-v//')."
+[ "$nikki" = "true" ] && tambah_update \
+  "Nikki $(versi_app 'luci-app-nikki-[0-9.]*' | sed 's/.*-//')." \
+  "Nikki $(versi_app 'luci-app-nikki-[0-9.]*' | sed 's/.*-//')."
 tambah_update \
-  "Improved first-boot reliability by installing selected packages in the background after networking and LuCI start, so package setup no longer blocks the boot sequence." \
-  "Memperbaiki keandalan boot pertama dengan memasang package terpilih di latar belakang sesudah jaringan dan LuCI berjalan, sehingga pemasangan package tidak lagi menahan proses boot."
-if [ "$panel_dzawrt" = "true" ] || [ "$jarviswrt" = "true" ] || [ "$optimasi_starlink" = "true" ]; then
-  tambah_update \
-    "Improved LuCI package registration after first-boot installation by reloading rpcd, so DzaWrt package pages are available without restarting the device." \
-    "Memperbaiki pendaftaran package LuCI sesudah pemasangan boot pertama dengan memuat ulang rpcd, sehingga halaman package DzaWrt tersedia tanpa memulai ulang perangkat."
-fi
-if [ "$wifi_internal" = "true" ]; then
-  tambah_update \
-    "Added internal Wi-Fi for RTL8188FU and RTL8189FS: single-radio driver selection, direct hostapd DzaWrt access point bypassing netifd, and LuCI WiFi status." \
-    "Menambahkan Wi-Fi internal RTL8188FU dan RTL8189FS: pemilih driver satu radio, access point DzaWrt hostapd langsung bypass netifd, dan status WiFi di LuCI."
-else
-  tambah_update \
-    "Configured this image without internal Wi-Fi packages or the Wi-Fi startup patch." \
-    "Mengatur image ini tanpa package Wi-Fi internal dan tanpa patch penyalaan Wi-Fi."
-fi
-if [ "$manajer_diminta" = "wwand" ] && [ "$manajer_modem" = "modemmanager" ]; then
-  tambah_update \
-    "Configured ModemManager as the single modem manager for OpenWrt $version, with automatic QMI, MBIM, and NCM detection plus USB mode-switch handling." \
-    "Mengatur ModemManager sebagai satu-satunya manajer modem untuk OpenWrt $version, dengan deteksi otomatis QMI, MBIM, dan NCM serta penanganan mode-switch USB."
-else
-  tambah_update \
-    "Configured $manajer_nama as the single modem manager, with automatic USB modem detection and mode-switch handling." \
-    "Mengatur $manajer_nama sebagai satu-satunya manajer modem, dengan deteksi modem USB otomatis dan penanganan mode-switch."
-fi
-case "$version" in
-  25.*)
-    tambah_update \
-      "Included modemdata for USB modem information on the OpenWrt 25 branch." \
-      "Menyertakan modemdata untuk informasi modem USB pada cabang OpenWrt 25."
-    ;;
-esac
-if [ -n "$aplikasi_terpilih" ]; then
-  tambah_update \
-    "Embedded the selected applications for offline first-boot installation: $aplikasi_terpilih." \
-    "Menanam aplikasi terpilih untuk pemasangan offline saat boot pertama: $aplikasi_terpilih."
-else
-  tambah_update \
-    "Built this image without optional applications." \
-    "Membangun image ini tanpa aplikasi pilihan."
-fi
-if [ "$adguard" = "true" ]; then
-  tambah_update \
-    "Added an AdGuard Home DNS guard that enables local DNS forwarding after setup is complete and the service is responding." \
-    "Menambahkan penjaga DNS AdGuard Home yang mengaktifkan forwarding DNS lokal sesudah pengaturan selesai dan layanannya merespons."
-fi
-if [ "$tinyfilemanager" = "true" ]; then
-  tambah_update \
-    "Updated Tiny File Manager integration so the root directory listing opens directly from the LuCI NAS menu." \
-    "Memperbarui integrasi Tiny File Manager sehingga daftar direktori root langsung terbuka dari menu NAS LuCI."
-fi
-if [ "$alat_tambahan" = "true" ]; then
-  tambah_update \
-    "Included maintenance tools: htop, nano, parted, e2fsprogs, fdisk, lsblk, resize2fs, and dosfstools." \
-    "Menyertakan alat perawatan: htop, nano, parted, e2fsprogs, fdisk, lsblk, resize2fs, dan dosfstools."
+  "Amlogic Service $(versi_app 'luci-app-amlogic-[0-9.]*' | sed 's/.*-//') (install eMMC, model HG680P)." \
+  "Amlogic Service $(versi_app 'luci-app-amlogic-[0-9.]*' | sed 's/.*-//') (install eMMC, model HG680P)."
+# Perbaikan patch terakhir saja: subjek commit terbaru.
+if git rev-parse --git-dir >/dev/null 2>&1; then
+  while IFS= read -r subjek; do
+    [ -n "$subjek" ] && tambah_update "$subjek" "$subjek"
+  done <<EOF
+$(git log -5 --pretty=%s 2>/dev/null)
+EOF
 fi
 
 {
