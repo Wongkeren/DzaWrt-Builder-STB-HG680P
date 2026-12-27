@@ -208,6 +208,11 @@ versi_app() { grep -o "$1" scripts/inject-apps.py | head -1; }
 tambah_update \
   "Amlogic Service $(versi_app 'luci-app-amlogic-[0-9.]*' | sed 's/.*-//') (install eMMC, model HG680P)." \
   "Amlogic Service $(versi_app 'luci-app-amlogic-[0-9.]*' | sed 's/.*-//') (install eMMC, model HG680P)."
+if [ "$jarviswrt" = "true" ]; then
+  tambah_update \
+    "JarvisWrt is included: phone users get the Android app at https://github.com/Wongkeren/DzaWrt-Build-Android-Universal/releases" \
+    "JarvisWrt terpasang: pengguna HP ambil aplikasi Android-nya di https://github.com/Wongkeren/DzaWrt-Build-Android-Universal/releases"
+fi
 # Perbaikan patch terakhir saja: subjek commit terbaru.
 if git rev-parse --git-dir >/dev/null 2>&1; then
   while IFS= read -r subjek; do
