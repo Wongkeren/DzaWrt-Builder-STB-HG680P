@@ -24,6 +24,12 @@ uci commit network
 # once instead of lingering on Unidentified network after boot.
 uci set dhcp.lan.force='1'
 uci commit dhcp
+# microSD boot: do not automount the internal eMMC Android
+# partitions (EMMC_BOOT/ROOTFS/SHARED), Overview storage
+# should show only the OpenWrt microSD. USB storage can
+# still be mounted manually in LuCI Mount Points.
+uci set fstab.@global[0].anon_mount='0'
+uci commit fstab
 for Z in $(uci show firewall | grep "=zone" | cut -d. -f2 | cut -d= -f1); do
   if [ "$(uci -q get firewall.$Z.name)" = "wan" ]; then
     uci add_list firewall.$Z.network='tether_usb0'
