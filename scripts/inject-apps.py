@@ -17,7 +17,9 @@ OPENCLASH_URL = ('https://github.com/vernesong/OpenClash/releases/'
 MIHOMO_GZ_URL = ('https://github.com/MetaCubeX/mihomo/releases/'
                  'download/v1.19.35/mihomo-linux-arm64-v1.19.35.gz')
 TOMATO_BASE = ('https://github.com/dudul19/luci-app-tomato-tunnel/'
-               'releases/download/v1.8.2/')
+               'releases/download/v1.9.2/')
+TOMATO_XRAY_BASE = ('https://github.com/dudul19/luci-app-tomato-tunnel/'
+                    'releases/download/v1.8.2/')
 
 # Katalog terpaku: (nama file, URL, sha256). Tomato dipilih per
 # format versi (.apk cabang 25, .ipk cabang 24), main + tambahan xray.
@@ -50,19 +52,19 @@ CATALOG = {
          'f7ebbd43f9be15c5e6df26e5d0c03d50d0bb8f7fa4cc0d2c2bf048b08c0b155b'),
     ],
     'tomato_apk': [
-        ('luci-app-tomato-tunnel_1.8.2_aarch64_generic.apk',
-         TOMATO_BASE + 'luci-app-tomato-tunnel_1.8.2_aarch64_generic.apk',
-         'd4e2329a9a9013226117e470cdca16fbf8869a0b8f7520926af945d94a6dbc2d'),
+        ('luci-app-tomato-tunnel_1.9.2_aarch64_generic.apk',
+         TOMATO_BASE + 'luci-app-tomato-tunnel_1.9.2_aarch64_generic.apk',
+         'cebbb38cfc3c46a9d68f6dbfae19fa9fb4adf96a8881044dd4461080dc8d8695'),
         ('tomato-tunnel-xray_26.11.9_aarch64_generic.apk',
-         TOMATO_BASE + 'tomato-tunnel-xray_26.11.9_aarch64_generic.apk',
+         TOMATO_XRAY_BASE + 'tomato-tunnel-xray_26.11.9_aarch64_generic.apk',
          'b885972253f910aa28a2c068cc33097c074a5d1edfacea9a48d1475780af7d19'),
     ],
     'tomato_ipk': [
-        ('luci-app-tomato-tunnel_1.8.2_aarch64_generic.ipk',
-         TOMATO_BASE + 'luci-app-tomato-tunnel_1.8.2_aarch64_generic.ipk',
-         'ef16746e170c567c358f3531825b4100350138f5635b68ce903a70214f01e967'),
+        ('luci-app-tomato-tunnel_1.9.2_aarch64_generic.ipk',
+         TOMATO_BASE + 'luci-app-tomato-tunnel_1.9.2_aarch64_generic.ipk',
+         '97bfe8451d33d9f40972c905227a8b27438456978f2299e07856d9667bed1c3c'),
         ('tomato-tunnel-xray_26.11.9_aarch64_generic.ipk',
-         TOMATO_BASE + 'tomato-tunnel-xray_26.11.9_aarch64_generic.ipk',
+         TOMATO_XRAY_BASE + 'tomato-tunnel-xray_26.11.9_aarch64_generic.ipk',
          'c246e6be55afa7e88265b9179c603e496255298820503eb0ba5a8ad8798f54c8'),
     ],
 }
