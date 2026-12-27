@@ -296,6 +296,14 @@ fi
     echo "- Manajer modem: \`manajer_modem=$manajer_modem\`"
   fi
   echo
+  echo "## First boot"
+  echo
+  echo "- Wait about 1-2 minutes after first power-on: services prepare themselves and DHCP becomes ready. If Windows shows Unidentified network, wait a moment or toggle Ethernet off/on once to request an address again."
+  echo
+  echo "## Boot pertama"
+  echo
+  echo "- Tunggu sekitar 1-2 menit sesudah pertama dinyalakan: layanan menyiapkan diri dan DHCP menjadi siap. Kalau Windows menampilkan Unidentified network, tunggu sebentar atau matikan-nyalakan Ethernet sekali untuk meminta alamat lagi."
+  echo
   echo "## SHA256SUMS"
   echo
   sed 's/^/    /' dist/SHA256SUMS.txt
