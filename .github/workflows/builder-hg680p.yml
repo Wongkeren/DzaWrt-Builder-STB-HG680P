@@ -81,6 +81,10 @@ jobs:
         with:
           path: .ib-cache
           key: imagebuilder-armsr-armv8-${{ inputs.version }}
+      - name: Cek update aplikasi (Tomato/OpenClash/mihomo terbaru)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/update-apps.py
       - name: Rootfs armsr/armv8 (otomatis ImageBuilder, ASU cadangan)
         env:
           GH_TOKEN: '${{ github.token }}'
