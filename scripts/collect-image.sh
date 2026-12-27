@@ -54,9 +54,6 @@ case "$version" in
   25.*) ;;
   *) [ "$manajer_modem" = "wwand" ] && manajer_modem=modemmanager ;;
 esac
-tambah_update \
-  "Modem manager: $manajer_nama." \
-  "Manajer modem: $manajer_nama."
 if [ "$manajer_modem" = "wwand" ]; then
   manajer_nama="wwand"
 else
@@ -227,6 +224,9 @@ if [ "$microsd_only" = "true" ]; then
     "microSD Only build for damaged/bootlooping eMMC: boots only from microSD, eMMC ignored." \
     "Build microSD Only khusus eMMC rusak/bootloop: boot hanya dari microSD, eMMC diabaikan."
 fi
+tambah_update \
+  "Modem manager: $manajer_nama." \
+  "Manajer modem: $manajer_nama."
 if [ "$manajer_modem" = "wwand" ]; then
   tambah_update \
     "wwand note: after first boot, reboot once so the wwand protocol appears in LuCI Interfaces." \
