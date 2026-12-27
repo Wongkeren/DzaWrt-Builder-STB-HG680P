@@ -15,7 +15,7 @@ NIKKI_FEED = 'https://nikkinikki.pages.dev/openwrt-25.12/aarch64_generic/nikki/'
 OPENCLASH_URL = ('https://github.com/vernesong/OpenClash/releases/'
                  'download/v0.48.002/luci-app-openclash-0.48.002.apk')
 MIHOMO_GZ_URL = ('https://github.com/MetaCubeX/mihomo/releases/'
-                 'download/v1.19.35/mihomo-linux-arm64-v1.19.35.gz')
+                 'download/v1.19.36/mihomo-linux-arm64-v1.19.36.gz')
 TOMATO_BASE = ('https://github.com/dudul19/luci-app-tomato-tunnel/'
                'releases/download/v1.9.2/')
 TOMATO_XRAY_BASE = ('https://github.com/dudul19/luci-app-tomato-tunnel/'
@@ -68,8 +68,8 @@ CATALOG = {
          'c246e6be55afa7e88265b9179c603e496255298820503eb0ba5a8ad8798f54c8'),
     ],
 }
-OPENCLASH_CORE = ('mihomo-linux-arm64-v1.19.35.gz', MIHOMO_GZ_URL,
-                  'c905e5b269be631c0b0335ea23e26693d168f01ffc6bedcd818f6e7fa86fcf94')
+OPENCLASH_CORE = ('mihomo-linux-arm64-v1.19.36.gz', MIHOMO_GZ_URL,
+                  '8ded8c0519e8c10cecdc0e41f1317e798c47947f7337c91a562600ab3ce60925')
 
 # Vendor di repo teks base64 (*.apk.b64); SHA256 terpaku = hash isi
 # .apk hasil decode, tidak cocok = build gagal.
