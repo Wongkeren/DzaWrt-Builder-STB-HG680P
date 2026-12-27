@@ -38,6 +38,16 @@ OPENCLASH_IPK = ('luci-app-openclash_0.48.002_all.ipk',
     'https://github.com/vernesong/OpenClash/releases/download/v0.48.002/luci-app-openclash_0.48.002_all.ipk',
     'f3f0d0514553aea8d542c62dc52ac26d1f79dbda24204280f1cb8ea7fff71e9e')
 
+AMLOGIC_BASE = ('https://github.com/ophub/luci-app-amlogic/'
+                'releases/download/26.12.2401-js/')
+AMLOGIC = {
+    'apk': [('luci-app-amlogic-26.12.2401-r2.apk',
+             AMLOGIC_BASE + 'luci-app-amlogic-26.12.2401-r2.apk',
+             'a220beb9e3dd717093fa5b6c1db2a4f19cd03d87457af027d9d45a1e473189b4')],
+    'ipk': [('luci-app-amlogic_26.12.2401-r2_all.ipk',
+             AMLOGIC_BASE + 'luci-app-amlogic_26.12.2401-r2_all.ipk',
+             '434f192ad59349b2a2d2b80425671de0b77e0d3243e37250257aa10503b7b1c8')],
+}
 CATALOG = {
     'nikki': [
         ('luci-app-nikki-1.27.0-r1.apk', NIKKI_FEED + 'luci-app-nikki-1.27.0-r1.apk',
@@ -150,6 +160,13 @@ if [ -f /root/dzawrt-apps/clash_meta ]; then
     rc=1
   fi
 fi
+# Amlogic Service: daftar model hanya HG680P.
+for F in /etc/model_database.conf /etc/model_database.txt /etc/amlogic_model_database.conf; do
+  if [ -f "$F" ] && grep -qi 'HG680P' "$F"; then
+    grep -i 'HG680P' "$F" > "$F.tmp" && mv "$F.tmp" "$F"
+    echo "Model database $F disaring ke HG680P"
+  fi
+done
 [ "$found" = 1 ] || { echo "GAGAL: tidak ada aplikasi tertanam"; rc=1; }
 echo "== Selesai rc=$rc =="
 } >> "$LOG" 2>&1
@@ -655,6 +672,11 @@ def plan(version, nikki, openclash, tomato, manajer_modem, adguard=False):
     """Rencana tanam tanpa jaringan (untuk dry-run dan uji)."""
     validate(version, nikki, openclash, manajer_modem)
     unduhan = []
+    # Amlogic Service (ophub) selalu ditanam: install eMMC,
+    # update, backup dari LuCI seperti firmware Flippy.
+    key = 'apk' if is25(version) else 'ipk'
+    unduhan += [{'aplikasi': 'amlogic', 'file': n, 'url': u, 'sha256': sh}
+                for n, u, sh in AMLOGIC[key]]
     if nikki and is25(version):
         unduhan += [{'aplikasi': 'nikki', 'file': n, 'url': u, 'sha256': s}
                     for n, u, s in CATALOG['nikki']]

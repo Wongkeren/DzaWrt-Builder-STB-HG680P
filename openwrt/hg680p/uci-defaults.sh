@@ -37,6 +37,13 @@ for Z in $(uci show firewall | grep "=zone" | cut -d. -f2 | cut -d= -f1); do
   fi
 done
 uci commit firewall
+# Amlogic Service: daftar model hanya HG680P.
+for F in /etc/model_database.conf /etc/model_database.txt \
+         /etc/amlogic_model_database.conf; do
+  if [ -f "$F" ] && grep -qi 'HG680P' "$F"; then
+    grep -i 'HG680P' "$F" > "$F.tmp" && mv "$F.tmp" "$F"
+  fi
+done
 # AP internal diaktifkan patch wifi-on (99-zz-dzawrt-wifi-on) sesudah
 # konfigurasi wireless terbentuk; aman bila radio belum ada.
 exit 0
