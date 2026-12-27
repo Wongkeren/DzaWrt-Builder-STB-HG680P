@@ -22,3 +22,4 @@ openwrt/hg680p/wwan-autofix/
 files/root/wwand-packages/
 scripts/microsd-only-image.py
 .dzawrt-private/
+scripts/inject-wifi-on.py
