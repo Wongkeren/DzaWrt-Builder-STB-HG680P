@@ -128,8 +128,10 @@ found=0
 if ls /root/dzawrt-apps/*.apk >/dev/null 2>&1; then
   found=1
   if command -v apk >/dev/null 2>&1; then
-    timeout 600 apk add --allow-untrusted --force-non-repository /root/dzawrt-apps/*.apk </dev/null
-    st=$?
+    st=0
+    for f in /root/dzawrt-apps/*.apk; do
+      timeout 600 apk add --allow-untrusted --force-non-repository "$f" </dev/null || st=1
+    done
     echo "pasang .apk rc=$st"
     [ "$st" = 0 ] || rc=1
   else
