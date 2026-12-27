@@ -198,8 +198,15 @@ start() {
       exit 1
     fi
     [ -f /etc/dzawrt-firstboot/apps.installed ] && exit 0
-    sleep "${DZAWRT_INSTALL_DELAY:-20}"; nice -n 10 timeout "${DZAWRT_INSTALL_TIMEOUT:-900}" /usr/libexec/dzawrt-firstboot-apps </dev/null 9>&-
-    rc=$?
+    sleep "${DZAWRT_INSTALL_DELAY:-20}"
+    rc=1; try=0
+    while [ "$rc" != 0 ] && [ "$try" -lt 30 ]; do
+      nice -n 10 timeout "${DZAWRT_INSTALL_TIMEOUT:-900}" /usr/libexec/dzawrt-firstboot-apps </dev/null 9>&-
+      rc=$?; try=$((try + 1))
+      # Retry when internet appears, no reboot needed
+      # (Farid 2026-12-27).
+      [ "$rc" = 0 ] || sleep 60
+    done
     if [ "$rc" = 0 ]; then
       mkdir -p /etc/dzawrt-firstboot
       touch /etc/dzawrt-firstboot/apps.installed
