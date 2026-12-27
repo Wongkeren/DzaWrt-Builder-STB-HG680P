@@ -25,6 +25,7 @@ REQUIRED = (
     'www/luci-static/resources/view/status/include/60_wifi.js',
     'usr/lib/dzawrt/panel/60_dzav_wifi_49acf934.js',
     'usr/lib/dzawrt/panel-guard.sh',
+    'usr/sbin/dzawrt-install-emmc',
 )
 # Berkas data (bukan executable): config hostapd + LuCI.
 DATA_FILES = {
