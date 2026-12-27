@@ -9,6 +9,99 @@ apps = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(apps)
 
 
+
+def run_wwan_worker(old_path, connected):
+    """Jalankan worker wwand di root tiruan; modem di platform/usb1/1-2.3."""
+    worker = apps.AUTOFIX_DIR / 'usr/sbin/dzawrt-wwan-autofix'
+    with tempfile.TemporaryDirectory() as td:
+        td = pathlib.Path(td); root = td/'root'; stub = td/'stub'
+        (root/'etc/config').mkdir(parents=True)
+        (root/'etc/config/network').write_text('config interface\n')
+        (root/'etc/init.d').mkdir(parents=True)
+        init = root/'etc/init.d/wwand'
+        init.write_text('#!/bin/sh\nexit 0\n'); init.chmod(0o755)
+        usb = root/'sys/devices/platform/usb1/1-2.3'
+        (usb/'1-2.3:2.0').mkdir(parents=True)
+        (usb/'idVendor').write_text('413c\n')
+        (usb/'idProduct').write_text('81d7\n')
+        misc = root/'sys/class/usbmisc/cdc-wdm0'; misc.mkdir(parents=True)
+        os.symlink('../../../devices/platform/usb1/1-2.3/1-2.3:2.0',
+                   misc/'device')
+        stub.mkdir()
+        statefile = td/'uci-state'
+        statefile.write_text(
+            'network.modem=wwand_modem\n'
+            f'network.modem.path={old_path}\n'
+            'network.wwan.proto=wwand\n')
+        (stub/'uci').write_text(f"""#!/bin/sh
+S="{statefile}"
+case "$1" in
+ -q) shift; exec "$0" "$@" ;;
+ show) while IFS='=' read -r k v; do
+         [ -n "$k" ] || continue
+         case "$v" in wwand_modem|interface) echo "$k=$v" ;;
+                      *) echo "$k='$v'" ;; esac
+       done < "$S" ;;
+ get) v=$(sed -n "s|^$2=||p" "$S" | head -n1)
+      [ -n "$v" ] && echo "$v" || exit 1 ;;
+ set) k="${{2%%=*}}"; v="${{2#*=}}"
+      grep -v "^$k=" "$S" > "$S.tmp" || true
+      echo "$k=$v" >> "$S.tmp"; mv "$S.tmp" "$S" ;;
+ commit|changes) ;;
+esac
+exit 0
+""")
+        if connected:
+            (td/'connected').touch()
+        (stub/'ubus').write_text(f"""#!/bin/sh
+echo "ubus $*" >> "{td}/ubus.log"
+[ "$1" = "-t" ] && shift 2
+case "$*" in
+  "call wwand status")
+    if [ -f "{td}/connected" ]; then
+      printf '%s\\n' '{{ "contexts": {{ "wwan": {{ "state": "CONNECTED", "ipv4": {{ "addr": "10.66.0.2" }} }} }} }}'
+    else
+      printf '%s\\n' '{{ "modems": {{ "m": {{ "state": "READY" }} }} }}'
+    fi ;;
+  "call wwand reload"*) touch "{td}/connected" ;;
+  "call wwand modem_list") echo '{{ }}' ;;
+esac
+exit 0
+""")
+        for name in ('logger', 'ifup', 'ifstatus'):
+            (stub/name).write_text('#!/bin/sh\nexit 0\n')
+        for f in stub.iterdir():
+            f.chmod(0o755)
+        env = dict(os.environ, PATH=f"{stub}:{os.environ['PATH']}",
+                   DZAWRT_WWAN_ROOT=str(root), DZAWRT_WWAN_SLEEP='0',
+                   DZAWRT_WWAN_WAIT_CONNECT='10')
+        proc = subprocess.run(['sh', str(worker)], env=env,
+                              capture_output=True, text=True)
+        assert proc.returncode == 0, (proc.stdout, proc.stderr)
+        log = (root/'root/.dzawrt-files/wwan/autofix.log').read_text()
+        ubus_log = (td/'ubus.log').read_text() \
+            if (td/'ubus.log').exists() else ''
+        return statefile.read_text(), log, ubus_log
+
+
+def check_wwan_worker():
+    # Path basi -> diperbaiki, reload, terhubung terverifikasi.
+    st, log, ubus_log = run_wwan_worker('platform/usb1/1-9', connected=False)
+    assert 'network.modem.path=platform/usb1/1-2.3' in st, st
+    assert 'SUKSES' in log, log
+    print('PASS wwand-path-diperbaiki-terhubung')
+    # Path benar + sudah terhubung: tidak reload ulang.
+    st, log, ubus_log = run_wwan_worker('platform/usb1/1-2.3', connected=True)
+    assert 'SUKSES' in log, log
+    assert 'reload' not in ubus_log, ubus_log
+    print('PASS wwand-sudah-terhubung-tanpa-reload')
+    # Path benar tapi belum terhubung (balapan boot): reload sekali.
+    st, log, ubus_log = run_wwan_worker('platform/usb1/1-2.3', connected=False)
+    assert 'reload' in ubus_log, ubus_log
+    assert 'SUKSES' in log, log
+    print('PASS wwand-path-benar-belum-terhubung-reload')
+
+
 def fake_rootfs(path):
     with tarfile.open(path, 'w:gz') as tar:
         for name, data in (('etc/config/network', b'config interface\n'),
@@ -95,6 +188,7 @@ def main():
         assert '1234:5678' in cleaned
         assert '1199:901f' in cleaned
     print('PASS setup-idempotent-usbmode')
+    check_wwan_worker()
     print('ALL PASS')
 
 
