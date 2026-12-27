@@ -224,6 +224,11 @@ if [ "$microsd_only" = "true" ]; then
     "microSD Only build for damaged/bootlooping eMMC: boots only from microSD, eMMC ignored." \
     "Build microSD Only khusus eMMC rusak/bootloop: boot hanya dari microSD, eMMC diabaikan."
 fi
+if [ "$manajer_modem" = "wwand" ]; then
+  tambah_update \
+    "wwand note: after first boot, reboot once so the wwand protocol appears in LuCI Interfaces." \
+    "Catatan wwand: sesudah boot pertama, reboot sekali agar protokol wwand muncul di LuCI Interfaces."
+fi
 # Perbaikan patch terakhir saja: subjek commit terbaru.
 if git rev-parse --git-dir >/dev/null 2>&1; then
   while IFS= read -r subjek; do
