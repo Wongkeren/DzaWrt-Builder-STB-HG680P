@@ -51,8 +51,8 @@ done
 mkdir -p /etc/apk/keys
 cat > /etc/apk/keys/dzawrt-signing.pub <<'EOF'
 -----BEGIN PUBLIC KEY-----
-MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEUhOzTbFc3XSebN53yysWHxk8wCao
-PXRQdTOsSwlSNSZS9cZdMvEtLtJ0yOBRoO3dPBCLS6PdZlUz2c8qnO2Fgw==
+MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEaFj1Qj5ybeuXc+QbmtS2kBxqZDd/
+Fx68il0OO32xGTdY5pwJFPwVWuy3dXgZ7Q2HMK6Fq7q9J1TbZpQUZhFwkQ==
 -----END PUBLIC KEY-----
 EOF
 chmod 644 /etc/apk/keys/dzawrt-signing.pub
