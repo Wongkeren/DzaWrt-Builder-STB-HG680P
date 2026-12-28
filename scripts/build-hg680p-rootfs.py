@@ -355,6 +355,15 @@ def rootfs_imagebuilder(a, packages):
         defaults.write_text(
             (ROOT / 'openwrt/hg680p/uci-defaults.sh').read_text())
         defaults.chmod(0o755)
+        # Kunci publik tanda tangan paket DzaWrt: apk (25.x) menerima
+        # paket bertanda tangan kunci ini tanpa --allow-untrusted.
+        # Di branch 24 (opkg) file ini tidak dipakai dan tidak
+        # berbahaya.
+        signing_key = overlay / 'etc/apk/keys/dzawrt-signing.pub'
+        signing_key.parent.mkdir(parents=True)
+        signing_key.write_text(
+            (ROOT / 'openwrt/hg680p/dzawrt-signing.pub').read_text())
+        signing_key.chmod(0o644)
         # Daftar package sama persis jalur ASU; awalan '-' hanya melepas
         # package bawaan profil generic yang bentrok dengan penggantinya.
         lepas = ['-dnsmasq', '-odhcpd', '-wpad-basic',

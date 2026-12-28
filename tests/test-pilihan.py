@@ -562,6 +562,19 @@ def main():
     assert 'Sumber rootfs dipakai' in _col
     assert 'ImageBuilder resmi OpenWrt' in _col
     print('PASS sumber-rootfs-selalu-otomatis')
+    # Kunci publik tanda tangan paket DzaWrt tertanam di kedua jalur
+    # rootfs: overlay ImageBuilder + uci-defaults (satu-satunya yang
+    # dibawa ASU), isinya sama persis dengan file kunci di repo.
+    _key = (ROOT / 'openwrt/hg680p/dzawrt-signing.pub').read_text()
+    assert 'BEGIN PUBLIC KEY' in _key
+    _build = (ROOT / 'scripts/build-hg680p-rootfs.py').read_text()
+    assert 'etc/apk/keys/dzawrt-signing.pub' in _build
+    assert 'dzawrt-signing.pub' in _build
+    _defaults = (ROOT / 'openwrt/hg680p/uci-defaults.sh').read_text()
+    assert '/etc/apk/keys/dzawrt-signing.pub' in _defaults
+    for _line in _key.strip().splitlines():
+        assert _line in _defaults
+    print('PASS kunci-tanda-tangan-paket')
     print('Semua uji sandbox pilihan lulus')
     return 0
 

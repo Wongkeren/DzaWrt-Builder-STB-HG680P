@@ -44,6 +44,18 @@ for F in /etc/model_database.conf /etc/model_database.txt \
     grep -i 'HG680P' "$F" > "$F.tmp" && mv "$F.tmp" "$F"
   fi
 done
+# Kunci publik tanda tangan paket DzaWrt: apk (25.x) menerima paket
+# bertanda tangan kunci ini tanpa --allow-untrusted. Jalur ASU hanya
+# membawa skrip ini, jadi kunci ditanam di sini; jalur ImageBuilder
+# juga menanamnya langsung ke overlay. Di 24 (opkg) tidak dipakai.
+mkdir -p /etc/apk/keys
+cat > /etc/apk/keys/dzawrt-signing.pub <<'EOF'
+-----BEGIN PUBLIC KEY-----
+MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEUhOzTbFc3XSebN53yysWHxk8wCao
+PXRQdTOsSwlSNSZS9cZdMvEtLtJ0yOBRoO3dPBCLS6PdZlUz2c8qnO2Fgw==
+-----END PUBLIC KEY-----
+EOF
+chmod 644 /etc/apk/keys/dzawrt-signing.pub
 # AP internal diaktifkan patch wifi-on (99-zz-dzawrt-wifi-on) sesudah
 # konfigurasi wireless terbentuk; aman bila radio belum ada.
 exit 0
