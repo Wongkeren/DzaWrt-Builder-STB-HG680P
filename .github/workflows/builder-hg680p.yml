@@ -92,6 +92,7 @@ jobs:
           path: .dzawrt-private
       - name: Pasang komponen privat
         run: |
+          echo "DZAWRT_PRIVATE_PATCH=$(git -C .dzawrt-private rev-parse --short=7 HEAD)" >> "$GITHUB_ENV"
           tar xzf .dzawrt-private/dzawrt-private-bundle.tar.gz
           rm -rf .dzawrt-private
       - name: Cache ImageBuilder armsr/armv8

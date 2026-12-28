@@ -232,13 +232,28 @@ if [ "$manajer_modem" = "wwand" ]; then
     "wwand note: after first boot, reboot once so the wwand protocol appears in LuCI Interfaces." \
     "Catatan wwand: sesudah boot pertama, reboot sekali agar protokol wwand muncul di LuCI Interfaces."
 fi
-# Perbaikan patch terakhir saja: subjek commit terbaru.
+# Patch publik terbaru: hash + subjek commit HEAD builder.
 if git rev-parse --git-dir >/dev/null 2>&1; then
-  while IFS= read -r subjek; do
-    [ -n "$subjek" ] && tambah_update "$subjek" "$subjek"
-  done <<EOF
-$(git log -5 --pretty=%s 2>/dev/null)
-EOF
+  patch_publik="$(git rev-parse --short=7 HEAD)"
+  subjek_publik="$(git log -1 --pretty=%s)"
+  tambah_update \
+    "Latest public patch $patch_publik: $subjek_publik." \
+    "Patch publik terbaru $patch_publik: $subjek_publik."
+fi
+# Patch privat terbaru: hash commit DzaWrt-Private diteruskan
+# workflow (DZAWRT_PRIVATE_PATCH), penjelasan update terakhir dari
+# changelog di dalam bundle privat (baris "en: "/"id: ").
+if [ -n "${DZAWRT_PRIVATE_PATCH:-}" ]; then
+  privat_en=""; privat_id=""
+  if [ -f dzawrt-private-changelog.txt ]; then
+    privat_en="$(sed -n 's/^en: //p' dzawrt-private-changelog.txt | head -1)"
+    privat_id="$(sed -n 's/^id: //p' dzawrt-private-changelog.txt | head -1)"
+  fi
+  [ -n "$privat_en" ] || privat_en="private DzaWrt components updated"
+  [ -n "$privat_id" ] || privat_id="komponen privat DzaWrt diperbarui"
+  tambah_update \
+    "Latest private patch $DZAWRT_PRIVATE_PATCH: $privat_en." \
+    "Patch privat terbaru $DZAWRT_PRIVATE_PATCH: $privat_id."
 fi
 
 {
