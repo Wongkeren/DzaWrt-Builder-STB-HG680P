@@ -54,7 +54,7 @@ def main():
     plan = dry_plan()
     assert plan['wifi_internal'] is True and plan['patch_wifi_on']
     assert plan['aplikasi'] == {
-        'nikki': False, 'openclash': False, 'tomato': False,
+        'dzatunnel': False, 'nikki': False, 'openclash': False, 'tomato': False,
         'adguard': False, 'panel_dzawrt': True,
         'jarviswrt': False, 'optimasi_starlink': False}
     assert plan['manajer_modem'] == 'wwand'

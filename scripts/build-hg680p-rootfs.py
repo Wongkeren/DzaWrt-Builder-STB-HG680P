@@ -18,6 +18,9 @@ WWAND_DEPS = ('ucode', 'ucode-mod-fs', 'ucode-mod-rtnl', 'ucode-mod-ubus',
               'ucode-mod-digest', 'kmod-rmnet')
 MODEMMANAGER_PACKAGES = ('modemmanager', 'luci-proto-modemmanager')
 APP_DEPS = {
+    'dzatunnel': ('ca-bundle', 'curl', 'firewall4', 'ip-full', 'kmod-dummy',
+                  'kmod-inet-diag', 'kmod-nft-socket', 'kmod-nft-tproxy',
+                  'kmod-tun', 'yq'),
     'nikki': ('ip-full', 'kmod-dummy', 'kmod-inet-diag', 'kmod-nft-socket',
               'kmod-nft-tproxy', 'kmod-tun', 'yq'),
     'openclash': ('ip-full', 'kmod-tun', 'luci-compat', 'ruby', 'ruby-yaml',
@@ -26,7 +29,7 @@ APP_DEPS = {
     'optimasi_starlink': ('sqm-scripts', 'kmod-sched-cake'),
     'jarviswrt': ('tailscale',),
 }
-APPS = ('nikki', 'openclash', 'tomato', 'adguard',
+APPS = ('dzatunnel', 'nikki', 'openclash', 'tomato', 'adguard',
         'panel_dzawrt', 'jarviswrt', 'optimasi_starlink')
 # Pilihan centang ringan: mati = benar-benar tidak masuk rootfs ASU.
 PHP_PACKAGES = ('php8', 'php8-cgi', 'php8-fastcgi', 'php8-fpm',
@@ -51,6 +54,7 @@ def parse_args(argv=None):
     p.add_argument('--version', default='25.12.7')
     p.add_argument('--out', default='rootfs.tar.gz')
     p.add_argument('--wifi-internal', type=bool_arg, default=True)
+    p.add_argument('--dzatunnel', type=bool_arg, default=False)
     p.add_argument('--nikki', type=bool_arg, default=False)
     p.add_argument('--openclash', type=bool_arg, default=False)
     p.add_argument('--tomato', type=bool_arg, default=False)
@@ -164,7 +168,7 @@ def pilih_package(a):
 def apps_plan(a):
     proc = subprocess.run(
         [sys.executable, str(ROOT / 'scripts/inject-apps.py'), a.version,
-         '--dry-run', '--nikki', str(a.nikki).lower(),
+         '--dry-run', '--dzatunnel', str(a.dzatunnel).lower(), '--nikki', str(a.nikki).lower(),
          '--openclash', str(a.openclash).lower(),
          '--tomato', str(a.tomato).lower(), '--adguard', str(a.adguard).lower(),
          '--manajer-modem', a.manajer_modem_diminta],
@@ -262,7 +266,7 @@ def pasca_rootfs(a):
               a.version, a.out, '--pilih', ','.join(pilih_package(a))])
     run_step('Tanam aplikasi terpilih',
              [sys.executable, str(ROOT / 'scripts/inject-apps.py'),
-              a.version, a.out, '--nikki', str(a.nikki).lower(),
+              a.version, a.out, '--dzatunnel', str(a.dzatunnel).lower(), '--nikki', str(a.nikki).lower(),
               '--openclash', str(a.openclash).lower(),
               '--tomato', str(a.tomato).lower(),
               '--adguard', str(a.adguard).lower(),

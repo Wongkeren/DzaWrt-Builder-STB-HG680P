@@ -26,6 +26,10 @@ on:
         description: WiFi internal RTL8188FU + RTL8189FS pantat hitam (AP DzaWrt aktif habis flash)
         type: boolean
         default: true
+      dzatunnel:
+        description: Aplikasi DzaTunnel + mihomo-meta (feed DzaWrt sendiri, 24 .ipk, 25 .apk)
+        type: boolean
+        default: false
       nikki:
         description: Aplikasi Nikki (24 .ipk, 25 .apk)
         type: boolean
@@ -112,6 +116,7 @@ jobs:
           python3 scripts/build-hg680p-rootfs.py
           --version '${{ inputs.version }}' --out rootfs.tar.gz
           --wifi-internal '${{ inputs.wifi_internal }}'
+          --dzatunnel '${{ inputs.dzatunnel }}'
           --nikki '${{ inputs.nikki }}'
           --openclash '${{ inputs.openclash }}'
           --tomato '${{ inputs.tomato }}'
@@ -150,7 +155,7 @@ jobs:
         env:
           PILIHAN: >-
             sumber_kernel=${{ inputs.sumber_kernel }} wifi_internal=${{ inputs.wifi_internal }}
-            nikki=${{ inputs.nikki }}
+            dzatunnel=${{ inputs.dzatunnel }} nikki=${{ inputs.nikki }}
             openclash=${{ inputs.openclash }}
             tomato=${{ inputs.tomato }}
             adguard=${{ inputs.adguard }}

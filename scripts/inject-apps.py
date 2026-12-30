@@ -5,7 +5,7 @@ modemdata/wwand hanya .apk 25: modemdata dilewati di 24, wwand di 24
 otomatis beralih ke ModemManager beserta auto-fix-nya. AdGuard cabang 24:
 LuCI AdGuard Home 24 buatan DzaWrt 1.0.2-r1 vendor .ipk tertanam (feed
 resmi 24 tidak punya luci-app-adguardhome); cabang 25 LuCI resmi via ASU."""
-import argparse, base64, binascii, gzip, hashlib, io, json, pathlib
+import argparse, base64, binascii, gzip, hashlib, io, json, os, pathlib
 import re, subprocess, sys, tarfile, urllib.request
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -615,6 +615,62 @@ def is25(version):
     return version.startswith('25.')
 
 
+# DzaTunnel: dari feed/release package builder DzaWrt sendiri (bukan
+# Nikki), selalu versi terbaru yang terbit, SHA256 dari digest asset
+# GitHub diverifikasi saat unduh. Cabang 25 dari release feed tetap
+# dzawrt-feed-25.12; cabang 24 .ipk dari release package 24 terbaru.
+DZAWRT_FEED_URL = ('https://github.com/Wongkeren/'
+                   'DzaWrt-Builder-Package-OpenWrt/releases/download/'
+                   'dzawrt-feed-25.12/packages.adb')
+DZAWRT_PKG_REPO = 'Wongkeren/DzaWrt-Builder-Package-OpenWrt'
+
+
+def _gh_assets(tag=None):
+    import os
+    headers = dict(UA)
+    token = os.environ.get('GH_TOKEN') or os.environ.get('GITHUB_TOKEN')
+    if token:
+        headers['Authorization'] = 'Bearer ' + token
+    if tag:
+        urls = [f'https://api.github.com/repos/{DZAWRT_PKG_REPO}'
+                f'/releases/tags/{tag}']
+    else:
+        urls = [f'https://api.github.com/repos/{DZAWRT_PKG_REPO}'
+                '/releases?per_page=30']
+    for url in urls:
+        req = urllib.request.Request(url, headers=headers)
+        with urllib.request.urlopen(req, timeout=120) as r:
+            data = json.load(r)
+        for rel in ([data] if tag else data):
+            yield rel.get('assets') or []
+
+
+def dzatunnel_items(version):
+    """[(file, url, sha256)] dzatunnel + mihomo-meta terbaru kita."""
+    if is25(version):
+        pola = (re.compile(r'^dzatunnel-[\d.]+-r\d+\.apk$'),
+                re.compile(r'^mihomo-meta-[\d.]+-r\d+\.apk$'))
+        sumber = _gh_assets('dzawrt-feed-25.12')
+    else:
+        pola = (re.compile(r'^dzatunnel_[\d.]+-r\d+_all\.ipk$'),
+                re.compile(r'^mihomo-meta_[\d.]+-r\d+_aarch64_generic\.ipk$'))
+        sumber = _gh_assets()
+    for assets in sumber:
+        pilih = []
+        for rx in pola:
+            cocok = [a for a in assets if rx.match(a.get('name', ''))]
+            if cocok:
+                a = sorted(cocok, key=lambda x: x['name'])[-1]
+                sha = (a.get('digest') or '').removeprefix('sha256:')
+                if not re.fullmatch(r'[0-9a-f]{64}', sha):
+                    sys.exit(f"Digest SHA256 asset {a['name']} tidak ada")
+                pilih.append((a['name'], a['browser_download_url'], sha))
+        if len(pilih) == 2:
+            return pilih
+    sys.exit('dzatunnel + mihomo-meta tidak ditemukan di release '
+             'package builder DzaWrt')
+
+
 def manajer_efektif(version, manajer_modem):
     """wwand khusus cabang 25; di 24 otomatis beralih ke ModemManager."""
     if not is25(version) and manajer_modem == 'wwand':
@@ -677,7 +733,7 @@ def load_vendor(subdir):
     return {vendor_apk_name(p): decode_vendor(p) for p in paths}
 
 
-def plan(version, nikki, openclash, tomato, manajer_modem, adguard=False):
+def plan(version, nikki, openclash, tomato, manajer_modem, adguard=False, dzatunnel=False):
     """Rencana tanam tanpa jaringan (untuk dry-run dan uji)."""
     validate(version, nikki, openclash, manajer_modem)
     unduhan = []
@@ -686,6 +742,10 @@ def plan(version, nikki, openclash, tomato, manajer_modem, adguard=False):
     key = 'apk' if is25(version) else 'ipk'
     unduhan += [{'aplikasi': 'amlogic', 'file': n, 'url': u, 'sha256': sh}
                 for n, u, sh in AMLOGIC[key]]
+    if dzatunnel:
+        unduhan.append({'aplikasi': 'dzatunnel-feed',
+                        'file': 'dzatunnel+mihomo-meta',
+                        'url': DZAWRT_FEED_URL, 'sha256': 'dari-feed'})
     if nikki and is25(version):
         unduhan += [{'aplikasi': 'nikki', 'file': n, 'url': u, 'sha256': s}
                     for n, u, s in CATALOG['nikki']]
@@ -729,6 +789,8 @@ def plan(version, nikki, openclash, tomato, manajer_modem, adguard=False):
         'mm_autofix': efektif == 'modemmanager',
         'mm_autofix_file': list(MM_AUTOFIX_FILES)
         if efektif == 'modemmanager' else [],
+        'dzatunnel': bool(dzatunnel),
+        'dzawrt_feed': DZAWRT_FEED_URL if dzatunnel and is25(version) else None,
         'adguard': bool(adguard),
         'adguard_luci': ('resmi-25' if adguard and is25(version)
                          else 'dzawrt-24' if adguard_luci_24 else None),
@@ -747,11 +809,15 @@ def download_pinned(name, url, sha256):
     return data
 
 
-def collect(version, nikki, openclash, tomato, manajer_modem, adguard=False):
+def collect(version, nikki, openclash, tomato, manajer_modem, adguard=False, dzatunnel=False):
     """Unduh terpilih + baca vendor; kembalikan (files, wwand_files)."""
-    rencana = plan(version, nikki, openclash, tomato, manajer_modem, adguard)
+    rencana = plan(version, nikki, openclash, tomato, manajer_modem, adguard, dzatunnel)
     files = {}
     for item in rencana['unduhan']:
+        if item['aplikasi'] == 'dzatunnel-feed':
+            for n, u, s in dzatunnel_items(version):
+                files[n] = download_pinned(n, u, s)
+            continue
         data = download_pinned(item['file'], item['url'], item['sha256'])
         if item['aplikasi'] == 'openclash-core':
             data = gzip.decompress(data)
@@ -791,7 +857,7 @@ def collect(version, nikki, openclash, tomato, manajer_modem, adguard=False):
 
 
 def plant(rootfs_path, files, wwand_files, mm_autofix=False,
-          adguard=False):
+          adguard=False, dzawrt_feed=False):
     """Tulis ulang rootfs: buang tanam lama, tanam yang terpilih."""
     rootfs_path = pathlib.Path(rootfs_path)
     tmp = rootfs_path.with_suffix('.apps.tmp.gz')
@@ -817,6 +883,11 @@ def plant(rootfs_path, files, wwand_files, mm_autofix=False,
                 continue
             f = src.extractfile(member) if member.isfile() else None
             dst.addfile(member, f)
+        if dzawrt_feed:
+            data = (DZAWRT_FEED_URL + '\n').encode()
+            info = tarfile.TarInfo('etc/apk/repositories.d/customfeeds.list')
+            info.size = len(data); info.mode = 0o644
+            dst.addfile(info, io.BytesIO(data))
         for name, data in sorted(files.items()):
             info = tarfile.TarInfo(f'root/dzawrt-apps/{name}')
             info.size = len(data)
@@ -906,12 +977,17 @@ def plant(rootfs_path, files, wwand_files, mm_autofix=False,
 
 
 def gate(rootfs_path, files, wwand_files, mm_autofix=False,
-         adguard=False):
+         adguard=False, dzawrt_feed=False):
     """Gerbang sandbox: isi tanam benar-benar ada dan sehat."""
     with tarfile.open(rootfs_path, 'r:gz') as tar:
         members = {m.name.lstrip('./'): m for m in tar.getmembers()}
         for name in files:
             assert f'root/dzawrt-apps/{name}' in members, name
+        if dzawrt_feed:
+            m = members.get('etc/apk/repositories.d/customfeeds.list')
+            assert m is not None, 'customfeeds.list'
+            isi = tar.extractfile(m).read().decode()
+            assert DZAWRT_FEED_URL in isi, isi
         for name in wwand_files:
             assert f'root/wwand-packages/{name}' in members, name
         for rel in AUTOFIX_FILES:
@@ -959,6 +1035,7 @@ def main(argv=None):
     p = argparse.ArgumentParser()
     p.add_argument('version')
     p.add_argument('rootfs', nargs='?', default='rootfs.tar.gz')
+    p.add_argument('--dzatunnel', type=bool_arg, default=False)
     p.add_argument('--nikki', type=bool_arg, default=False)
     p.add_argument('--openclash', type=bool_arg, default=False)
     p.add_argument('--tomato', type=bool_arg, default=False)
@@ -970,13 +1047,15 @@ def main(argv=None):
     a = p.parse_args(argv)
     if a.dry_run:
         print(json.dumps(plan(a.version, a.nikki, a.openclash, a.tomato,
-                              a.manajer_modem, a.adguard), indent=2))
+                              a.manajer_modem, a.adguard, a.dzatunnel), indent=2))
         return 0
     files, wwand_files = collect(a.version, a.nikki, a.openclash,
-                                 a.tomato, a.manajer_modem, a.adguard)
+                                 a.tomato, a.manajer_modem, a.adguard, a.dzatunnel)
     mm_autofix = manajer_efektif(a.version, a.manajer_modem) == 'modemmanager'
-    plant(a.rootfs, files, wwand_files, mm_autofix, a.adguard)
-    gate(a.rootfs, files, wwand_files, mm_autofix, a.adguard)
+    plant(a.rootfs, files, wwand_files, mm_autofix, a.adguard,
+          a.dzatunnel and is25(a.version))
+    gate(a.rootfs, files, wwand_files, mm_autofix, a.adguard,
+         a.dzatunnel and is25(a.version))
     print(f'{len(files)} file aplikasi + {len(wwand_files)} file wwand '
           f'tertanam di {a.rootfs}')
     return 0
