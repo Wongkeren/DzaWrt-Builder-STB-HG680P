@@ -203,19 +203,32 @@ tambah_update \
   "OpenWrt $version, $kernel_nama kernel $kernel ($kernel_versi), rootfs $partition_mib MiB." \
   "OpenWrt $version, kernel $kernel_nama $kernel ($kernel_versi), rootfs $partition_mib MiB."
 # Versi aplikasi terpaku di katalog builder.
-versi_app() { grep -o "$1" scripts/inject-apps.py | head -1; }
+versi_app() { grep -o "$1" "$(dirname "$0")/inject-apps.py" | head -1; }
 [ "$tomato" = "true" ] && tambah_update \
   "Tomato Tunnel $(versi_app 'luci-app-tomato-tunnel_[0-9.]*' | sed 's/.*_//')." \
-  "Tomato Tunnel $(versi_app 'luci-app-tomato-tunnel_[0-9.]*' | sed 's/.*_//')."
+  "Tomato Tunnel versi $(versi_app 'luci-app-tomato-tunnel_[0-9.]*' | sed 's/.*_//')."
 [ "$openclash" = "true" ] && tambah_update \
   "OpenClash $(versi_app 'luci-app-openclash-[0-9.]*' | sed 's/.*-//'), mihomo core $(versi_app 'mihomo-linux-arm64-v[0-9.]*' | sed 's/.*-v//')." \
   "OpenClash $(versi_app 'luci-app-openclash-[0-9.]*' | sed 's/.*-//'), core mihomo $(versi_app 'mihomo-linux-arm64-v[0-9.]*' | sed 's/.*-v//')."
 [ "$nikki" = "true" ] && tambah_update \
   "Nikki $(versi_app 'luci-app-nikki-[0-9.]*' | sed 's/.*-//')." \
-  "Nikki $(versi_app 'luci-app-nikki-[0-9.]*' | sed 's/.*-//')."
+  "Nikki versi $(versi_app 'luci-app-nikki-[0-9.]*' | sed 's/.*-//')."
+# DzaTunnel + mihomo-meta: versi persis dari file tertanam di
+# rootfs (root/dzawrt-apps/), cadangan env untuk uji.
+if [ "$dzatunnel" = "true" ]; then
+  dz_ver="${DZATUNNEL_VERSION:-}"; mh_ver="${MIHOMO_META_VERSION:-}"
+  if [ -f "$rootfs_src" ]; then
+    daftar="$(tar -tzf "$rootfs_src" 2>/dev/null || true)"
+    [ -n "$dz_ver" ] || dz_ver="$(printf '%s\n' "$daftar" | sed -n 's|.*dzatunnel[-_]\([0-9][0-9.]*-r[0-9]*\).*|\1|p' | head -1)"
+    [ -n "$mh_ver" ] || mh_ver="$(printf '%s\n' "$daftar" | sed -n 's|.*mihomo-meta[-_]\([0-9][0-9.]*-r[0-9]*\).*|\1|p' | head -1)"
+  fi
+  tambah_update \
+    "DzaTunnel ${dz_ver:-latest}, mihomo-meta ${mh_ver:-latest} (DzaWrt feed)." \
+    "DzaTunnel ${dz_ver:-terbaru}, mihomo-meta ${mh_ver:-terbaru} (feed DzaWrt)."
+fi
 tambah_update \
   "Amlogic Service $(versi_app 'luci-app-amlogic-[0-9.]*' | sed 's/.*-//') (install eMMC, model HG680P)." \
-  "Amlogic Service $(versi_app 'luci-app-amlogic-[0-9.]*' | sed 's/.*-//') (install eMMC, model HG680P)."
+  "Amlogic Service $(versi_app 'luci-app-amlogic-[0-9.]*' | sed 's/.*-//') (pasang eMMC, model HG680P)."
 if [ "$jarviswrt" = "true" ]; then
   tambah_update \
     "JarvisWrt is included: phone users get the Android app at https://github.com/Wongkeren/DzaWrt-Build-Android-Universal/releases" \
@@ -266,6 +279,15 @@ fi
   echo "## Pembaruan"
   echo
   for update in "${updates_id[@]}"; do echo "- $update"; done
+  echo
+  echo "## What's Changed"
+  echo
+  echo "- Core: OpenWrt $version, $kernel_nama kernel $kernel_versi, modem manager $manajer_nama."
+  [ -n "$aplikasi_terpilih" ] && echo "- Bundled apps: $aplikasi_terpilih."
+  echo
+  echo "## Bug & Fix"
+  echo
+  echo "- Latest fixes are listed in What's new / Pembaruan above (public and private patch lines)."
   echo
   echo "## Pilihan centang"
   echo
