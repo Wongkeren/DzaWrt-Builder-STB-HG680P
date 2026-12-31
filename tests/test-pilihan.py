@@ -537,20 +537,25 @@ def main():
     assert (ROOT / 'workflow-siap/tests.yml').exists()
     print('PASS pilihan-ringan-asu75')
     # Sumber rootfs selalu otomatis, tanpa dropdown manual: rencana
-    # ImageBuilder, cadangan ASU, argumen lama diabaikan.
+    # ASU, cadangan ImageBuilder lokal, argumen lama diabaikan.
     _plan = dry_plan()
-    assert _plan['sumber_rootfs_rencana'] == 'imagebuilder'
-    assert _plan['sumber_rootfs_cadangan'] == 'asu'
+    assert _plan['sumber_rootfs_rencana'] == 'asu'
+    assert _plan['sumber_rootfs_cadangan'] == 'imagebuilder'
+    assert _plan['partition_mib'] == 1536
     assert 'sumber_rootfs_diminta' not in _plan
     assert _plan['packages_rootfs'] == _plan['packages_asu']
     _mod = load_module('build_rootfs', BUILD)
-    def _ib_gagal(a, pkgs): raise SystemExit('simulasi IB gagal')
+    def _ib_ok(a, pkgs): return None
+    def _asu_gagal(a, pkgs): raise SystemExit('simulasi ASU gagal')
     def _asu_ok(a, pkgs): return None
     for _lama in ('otomatis', 'imagebuilder', 'asu'):
         _a = _mod.parse_args(['--sumber-rootfs', _lama])
         assert _a.sumber_rootfs == 'otomatis'
-        assert _mod.bangun_rootfs(_a, [], _ib_gagal, _asu_ok) == 'asu'
-        assert _mod.bangun_rootfs(_a, [], lambda a, p: None, _asu_ok) == 'imagebuilder'
+        assert _a.partition_mib == 1536
+        assert _mod.bangun_rootfs(_a, [], _ib_ok, _asu_gagal) == 'imagebuilder'
+        assert _mod.bangun_rootfs(_a, [], _ib_ok, _asu_ok) == 'asu'
+    _src_ib = (ROOT / 'scripts/build-hg680p-rootfs.py').read_text()
+    assert 'CONFIG_TARGET_ROOTFS_PARTSIZE={a.partition_mib}' in _src_ib
     _wf = (ROOT / 'workflow-siap/builder-hg680p.yml').read_text()
     assert 'sumber_rootfs:' not in _wf and '--sumber-rootfs' not in _wf
     assert 'sumber_rootfs_diminta' not in _wf

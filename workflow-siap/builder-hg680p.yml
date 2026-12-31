@@ -81,13 +81,14 @@ jobs:
         with:
           path: .ib-cache
           key: imagebuilder-armsr-armv8-${{ inputs.version }}
-      - name: Rootfs armsr/armv8 (otomatis ImageBuilder, ASU cadangan)
+      - name: Rootfs armsr/armv8 (otomatis ASU, ImageBuilder lokal cadangan)
         env:
           GH_TOKEN: '${{ github.token }}'
           DZAWRT_IB_CACHE: '${{ github.workspace }}/.ib-cache'
         run: >-
           python3 scripts/build-hg680p-rootfs.py
           --version '${{ inputs.version }}' --out rootfs.tar.gz
+          --partition-mib '${{ inputs.partition_mib }}'
           --wifi-internal '${{ inputs.wifi_internal }}'
           --nikki '${{ inputs.nikki }}'
           --openclash '${{ inputs.openclash }}'

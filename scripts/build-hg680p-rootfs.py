@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Susun rootfs targz armsr/armv8 otomatis: ImageBuilder resmi dulu,
-gagal baru ASU resmi. Tidak ada pilihan sumber manual saat Run.
+"""Susun rootfs targz armsr/armv8 otomatis: ASU resmi dulu,
+gagal baru ImageBuilder resmi lokal. Tidak ada pilihan sumber manual saat Run.
 Daftar package dan centang sama persis di kedua jalur. Hanya 24.10.8/25.12.7;
 wwand khusus 25 (di 24 otomatis beralih ke ModemManager), modemdata selalu
 ikut di 25, pilihan mati tidak ditanam.
@@ -69,8 +69,11 @@ def parse_args(argv=None):
                    default='wwand')
     # Argumen lama diterima agar workflow aktif versi sebelumnya tetap
     # jalan, tetapi nilainya diabaikan: sumber rootfs selalu otomatis.
+    p.add_argument('--partition-mib', type=int, default=1536,
+                   help='ukuran partisi rootfs MiB; rootfs lokal '
+                        'mengikutinya agar ext4 perantara tidak kekecilan')
     p.add_argument('--sumber-rootfs', default='otomatis',
-                   help='diabaikan; selalu otomatis ImageBuilder lalu ASU')
+                   help='diabaikan; selalu otomatis ASU lalu ImageBuilder lokal')
     p.add_argument('--dry-run', action='store_true',
                    help='cetak rencana JSON tanpa jaringan')
     a = p.parse_args(argv)
@@ -191,8 +194,9 @@ def plan(a):
         'manajer_modem': a.manajer_modem,
         'manajer_modem_diminta': a.manajer_modem_diminta,
         'manajer_modem_otomatis': a.manajer_modem_otomatis,
-        'sumber_rootfs_rencana': 'imagebuilder',
-        'sumber_rootfs_cadangan': 'asu',
+        'sumber_rootfs_rencana': 'asu',
+        'sumber_rootfs_cadangan': 'imagebuilder',
+        'partition_mib': a.partition_mib,
         'packages_rootfs': asu_packages(a),
         'packages_asu': asu_packages(a),
         'package_tertanam': pilih_package(a),
@@ -374,6 +378,21 @@ def rootfs_imagebuilder(a, packages):
                  '-wpad-basic-mbedtls', '-wpad-basic-wolfssl']
         daftar = ' '.join(lepas + packages)
         print('PACKAGES ImageBuilder:', daftar)
+        # Ukuran rootfs lokal mengikuti partisi tujuan (bawaan
+        # 1536 MiB). Tanpa ini ImageBuilder memakai ukuran bawaan
+        # profil generic (~104 MB) untuk ext4 perantara, padahal
+        # yang dipakai hanya targz-nya; isi DzaWrt melewati 104 MB
+        # sehingga pembuatan ext4 gagal di akhir.
+        cfg = ibdir / '.config'
+        if cfg.is_file():
+            teks = cfg.read_text()
+            teks = re.sub(r'^CONFIG_TARGET_ROOTFS_PARTSIZE=.*$',
+                          f'CONFIG_TARGET_ROOTFS_PARTSIZE={a.partition_mib}',
+                          teks, flags=re.M)
+            if 'CONFIG_TARGET_ROOTFS_PARTSIZE=' not in teks:
+                teks += f'\nCONFIG_TARGET_ROOTFS_PARTSIZE={a.partition_mib}\n'
+            cfg.write_text(teks)
+        print(f'Ukuran rootfs ImageBuilder: {a.partition_mib} MiB')
         proc = subprocess.run(
             ['make', '-C', str(ibdir), 'image', 'PROFILE=generic',
              f'PACKAGES={daftar}', f'FILES={overlay}'])
@@ -389,17 +408,17 @@ def rootfs_imagebuilder(a, packages):
 
 
 def bangun_rootfs(a, packages, ib_fn=None, asu_fn=None):
-    """Selalu otomatis; kembalikan sumber yang benar-benar dipakai."""
+    """ASU dulu; ASU gagal baru ImageBuilder lokal. Kembalikan sumber."""
     ib_fn = ib_fn or rootfs_imagebuilder
     asu_fn = asu_fn or rootfs_asu
     try:
-        ib_fn(a, packages)
-        return 'imagebuilder'
-    except SystemExit as e:
-        print(f'ImageBuilder gagal ({e}); otomatis pindah ke ASU resmi.',
-              file=sys.stderr)
         asu_fn(a, packages)
         return 'asu'
+    except (SystemExit, Exception) as e:
+        print(f'ASU gagal ({e}); otomatis pindah ke ImageBuilder lokal.',
+              file=sys.stderr)
+        ib_fn(a, packages)
+        return 'imagebuilder'
 
 
 def main(argv=None):

@@ -19,7 +19,7 @@ wifi_internal=true; dzatunnel=false; nikki=false; openclash=false; tomato=false
 adguard=false; panel_dzawrt=true; jarviswrt=false
 manajer_modem=wwand; sumber_kernel=ophub; optimasi_starlink=false
 tinyfilemanager=true; alat_tambahan=true; microsd_only=false
-sumber_rootfs=imagebuilder
+sumber_rootfs=asu
 for kv in $pilihan; do
   case "$kv" in
     wifi_internal=*) wifi_internal="${kv#*=}" ;;

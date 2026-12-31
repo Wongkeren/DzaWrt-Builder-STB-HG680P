@@ -108,13 +108,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 scripts/update-apps.py
-      - name: Rootfs armsr/armv8 (otomatis ImageBuilder, ASU cadangan)
+      - name: Rootfs armsr/armv8 (otomatis ASU, ImageBuilder lokal cadangan)
         env:
           GH_TOKEN: '${{ github.token }}'
           DZAWRT_IB_CACHE: '${{ github.workspace }}/.ib-cache'
         run: >-
           python3 scripts/build-hg680p-rootfs.py
           --version '${{ inputs.version }}' --out rootfs.tar.gz
+          --partition-mib '${{ inputs.partition_mib }}'
           --wifi-internal '${{ inputs.wifi_internal }}'
           --dzatunnel '${{ inputs.dzatunnel }}'
           --nikki '${{ inputs.nikki }}'
