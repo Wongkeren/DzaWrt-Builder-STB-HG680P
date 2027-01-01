@@ -1,10 +1,10 @@
 # DzaWrt Builder STB HG680P
 
-Builder firmware OpenWrt profesional untuk STB **HG680P (Amlogic S905X)**, dikembangkan dan dikelola secara mandiri oleh **DzaWrt** — spesialis OpenWrt untuk STB Amlogic, modem USB, dan jaringan rumahan.
+Builder firmware OpenWrt untuk STB **HG680P (Amlogic S905X)**, dikembangkan secara mandiri oleh **DzaWrt** untuk STB Amlogic, modem USB, dan jaringan rumahan.
 
 Build berjalan sepenuhnya di GitHub Actions. Satu kali klik menghasilkan image firmware siap uji flash, lengkap dengan checksum, tanpa perlu build lokal. Pilihan workflow sama dengan builder DzaWrt: versi, partisi, sumber kernel (ophub bawaan atau Flippy), cabang kernel, WiFi internal, aplikasi, dan manajer modem — isi image mengikuti pilihan itu persis, dan catatan Release hasil build menyebut pilihan yang dipakai.
 
-## Keahlian
+## Fitur utama
 
 - Firmware OpenWrt untuk STB Amlogic S905X (HG680P)
 - Rootfs armsr/armv8 otomatis: ASU resmi dulu; bila ASU gagal/overload, builder otomatis memakai ImageBuilder lokal dengan ukuran rootfs mengikuti pilihan partisi workflow (bawaan 1536 MiB). Tidak ada pilihan sumber manual saat Run, dan catatan Release menyebut sumber rootfs yang dipakai
