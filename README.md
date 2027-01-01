@@ -7,7 +7,7 @@ Build berjalan sepenuhnya di GitHub Actions. Satu kali klik menghasilkan image f
 ## Keahlian
 
 - Firmware OpenWrt untuk STB Amlogic S905X (HG680P)
-- Rootfs armsr/armv8 otomatis: ImageBuilder resmi dulu di runner sendiri (cache + SHA256 resmi, tanpa antre ASU), gagal baru ASU resmi sebagai cadangan (batas tunggu 75 menit); tidak ada pilihan sumber manual saat Run
+- Rootfs armsr/armv8 otomatis: ASU resmi dulu; bila ASU gagal/overload, builder otomatis memakai ImageBuilder lokal dengan ukuran rootfs mengikuti pilihan partisi workflow (bawaan 1536 MiB). Tidak ada pilihan sumber manual saat Run, dan catatan Release menyebut sumber rootfs yang dipakai
 - Packaging image untuk board `s905x`, kernel ophub stable atau seri Flippy
 - Konfigurasi siap pakai: dnsmasq-full, tethering USB, modem, panel DzaWrt
 - Otomasi build dan rilis yang rapi dan dapat diulang
@@ -21,6 +21,7 @@ Build berjalan sepenuhnya di GitHub Actions. Satu kali klik menghasilkan image f
 | `sumber_kernel` | choice | `ophub` | Sumber kernel: `ophub` (kernel_stable, bawaan) atau `flippy` (kernel seri Flippy, tag kernel_flippy) |
 | `kernel` | choice | `6.12.y` | Cabang kernel lengkap sesuai asset upstream kedua sumber (ophub kernel_stable dan Flippy kernel_flippy): 6.18.y / 6.12.y (bawaan) / 6.6.y / 6.1.y / 5.15.y / 5.10.y / 5.4.y. Bawaan 6.12.y yang terbukti boot; cabang lain belum terbukti boot di HG680P, uji microSD dulu |
 | `wifi_internal` | boolean | `true` | WiFi internal varian RTL8188FU (pantat putih) + varian RTL8189FS (pantat hitam): AP DzaWrt aktif habis flash. Mati = tanpa package WiFi, tanpa patch wifi-on, tanpa compile driver 8189fs |
+| `dzatunnel` | boolean | `false` | Aplikasi DzaTunnel + mihomo-meta dari feed DzaWrt sendiri (24 .ipk, 25 .apk); catatan Release menyebut versi DzaTunnel + mihomo-meta yang ikut tertanam |
 | `nikki` | boolean | `false` | Nikki + mihomo-meta (24.10 v1.27.0 .ipk, 25 .apk) |
 | `openclash` | boolean | `false` | OpenClash 0.48.002 + core mihomo 1.19.35 (24 .ipk, 25 .apk) |
 | `tomato` | boolean | `false` | Tomato Tunnel 1.8.2 + tambahan xray (25 .apk, 24 .ipk) |
