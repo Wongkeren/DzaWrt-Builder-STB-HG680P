@@ -1,0 +1,51 @@
+name: Bug report
+description: Report a problem with DzaWrt STB HG680P
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. Please fill in every field — reports without
+        device, version and log details usually cannot be reproduced.
+        **Never paste passwords, tokens, signing keys, or real VPN/proxy
+        accounts into an issue.**
+  - type: input
+    id: device
+    attributes:
+      label: HG680P variant
+      placeholder: "e.g. black-bottom RTL8189FS / white-bottom RTL8188FU"
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Image / release version
+      placeholder: "e.g. run #118, OpenWrt 25.12.7, ModemManager, kernel 6.18.71"
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: What did you do, step by step, starting from a known state?
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behaviour
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behaviour
+      description: What happened instead? Test from a client device too, not only inside the router.
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Log / screenshot
+      description: Relevant log lines or a screenshot. Remove passwords, tokens and real proxy accounts first.
